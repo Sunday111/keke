@@ -200,7 +200,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--api", choices=["auto", "vulkan", "opengl"], help="Override project API")
     parser.add_argument("--cycles", type=int, default=1)
-    parser.add_argument("--bin", type=Path, default=ROOT / "build/bin")
+    parser.add_argument("--bin", type=Path, default=ROOT.parent / "build/bin")
     options = parser.parse_args()
     graphics = ["--api", options.api] if options.api else []
     if options.cycles < 1:

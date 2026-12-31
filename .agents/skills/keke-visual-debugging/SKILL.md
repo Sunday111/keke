@@ -18,8 +18,8 @@ Pass `--api vulkan` or `--api opengl` to `capture` to override the project. For 
 
 ```sh
 api=opengl
-"build/bin/${SLUG}_player" --project "$SCENE" --klvk graphics --api "$api" --json
-"build/bin/${SLUG}_player" --project "$SCENE" --seed 7 --klvk run --api "$api" \
+"../build/bin/${SLUG}_player" --project "$SCENE" --klvk graphics --api "$api" --json
+"../build/bin/${SLUG}_player" --project "$SCENE" --seed 7 --klvk run --api "$api" \
     --presentation offscreen --size 1280x720 --fps 60 --frames 60 \
     --capture "$output/player.png" --capture-frame 60
 ```

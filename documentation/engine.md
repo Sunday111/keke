@@ -30,7 +30,7 @@ The default YAE targets are small CPU checks. For the full quick suite, build th
 
 ```sh
 for suite in world input scene spatial editor assets import render; do
-    ./build/bin/keke_${suite}_tests || exit 1
+    ../build/bin/keke_${suite}_tests || exit 1
 done
 python3 tools/test_create_game.py
 python3 tools/test_cli.py

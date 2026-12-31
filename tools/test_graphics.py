@@ -38,7 +38,7 @@ def reject_capture(cli, scene, expected, *options):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bin", type=Path, default=ROOT / "build/bin")
+    parser.add_argument("--bin", type=Path, default=ROOT.parent / "build/bin")
     parser.add_argument("--api", choices=(*APIS, "both"), default="both", help="APIs built into the hosts")
     args = parser.parse_args()
     enabled = APIS if args.api == "both" else (args.api,)

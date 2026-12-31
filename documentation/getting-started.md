@@ -4,7 +4,7 @@ The desktop build targets Linux x86-64. Install [YAE](https://github.com/Sunday1
 
 ## Workspace setup
 
-Place the Keke checkout in a dedicated parent directory. If the parent already contains `yae_workspace.json`, use that workspace. Otherwise run this once from the Keke checkout.
+Place the Keke checkout in a dedicated parent directory. If the parent already contains `yae_workspace.json`, run `yae workspace add .` from the checkout unless it is already registered. Otherwise run this once from the Keke checkout.
 
 ```sh
 yae workspace create .. --project_dir .
@@ -25,7 +25,7 @@ Select an object in **Hierarchy**, change its position in **Inspector**, then pr
 
 Use the wheel to zoom, middle-drag to pan, right-drag to orbit in 3D, **F** to focus and **Home** to reset the camera. Use **Content** to assign an image or OBJ to a selected object. Save with **Ctrl+S**, undo with **Ctrl+Z** and redo with **Ctrl+Y**. If you cancel a window close with unsaved work, use **Ctrl+Q** to request it again.
 
-The editor selects one object at a time. A Play snapshot excludes external files and binaries. Edit source content in [development/examples](../development/examples). The build may replace staged files under `build/bin/content`.
+The editor selects one object at a time. A Play snapshot excludes external files and binaries. Edit source content in [development/examples](../development/examples). The build may replace staged files under `../build/bin/content`.
 
 ## Editor layout
 
@@ -40,8 +40,8 @@ Use **Project Settings** → **Rendering** to inspect the current device and sav
 To inspect a device or try a specific API for one launch, use the player built above.
 
 ```sh
-./build/bin/keke_drift_orchard_example_player --klvk graphics --json
-./build/bin/keke_drift_orchard_example_player --klvk run --api opengl
+../build/bin/keke_drift_orchard_example_player --klvk graphics --json
+../build/bin/keke_drift_orchard_example_player --klvk run --api opengl
 ```
 
 An explicit API requires a compatible device for that API. Use `--api auto` to restore automatic selection for one launch.
@@ -50,15 +50,15 @@ An explicit API requires a compatible device for that API. Use `--api auto` to r
 
 ```sh
 yae build keke_drift_orchard_example_cli
-./build/bin/keke_drift_orchard_example_cli --help
-./build/bin/keke_drift_orchard_example_cli scenario run development/examples/keke_drift_orchard_example/tests/win.json --json
+../build/bin/keke_drift_orchard_example_cli --help
+../build/bin/keke_drift_orchard_example_cli scenario run development/examples/keke_drift_orchard_example/tests/win.json --json
 ```
 
 The CLI reads saved files. Use revision checks when applying changes. [AGENTS.md](../AGENTS.md) indexes the repository skills for authors and agents, including scene editing, testing and visual debugging.
 
 ## Create a game
 
-Generate an independent project in a new directory outside this checkout. Choose `2d`, `3d` or `hybrid`. The example creates a fresh workspace for the game. For an existing workspace, replace the creation command with `(cd "$workspace" && yae workspace add ./beacon && yae workspace use beacon)`.
+Generate an independent project in a new directory outside this checkout. Choose `2d`, `3d` or `hybrid`. The example creates a fresh workspace for the game. For a compatible workspace without the engine as a member, replace the creation command with `(cd "$workspace" && yae workspace add ./beacon)`.
 
 ```sh
 workspace="$HOME/games/beacon-workspace"
@@ -67,7 +67,7 @@ yae workspace create "$workspace" --project_dir "$workspace/beacon"
 cd "$workspace/beacon"
 yae lock
 yae build beacon_cli
-./build/bin/beacon_cli scenario run tests/scenarios/smoke.json --json
+../build/bin/beacon_cli scenario run tests/scenarios/smoke.json --json
 ```
 
 See [engine modules and simulation](engine.md) to extend the project, or [package a standalone player](packaging.md).
