@@ -6,8 +6,10 @@ import subprocess
 
 def declarations(text):
     # Keep each module's setup and each conditional dependency intact.
-    prefix, modules = text.split("\n\n\nset(YAE_", 1)
-    modules, staging = ("set(YAE_" + modules).split("\n\nif(TARGET yae_reconcile_staging AND TARGET ", 1)
+    # The staging preamble also starts with set(YAE_). A dependency may
+    # start with a URL comment, so keep that comment with its module.
+    modules, staging = text.split("\n\nif(TARGET yae_reconcile_staging AND TARGET ", 1)
+    prefix, modules = modules.rsplit("\n\n\n", 1)
     staging, suffix = staging.split("\n\n", 1)
     return (prefix, sorted(modules.split("\n\n")),
             sorted(staging.split("\nif(TARGET yae_reconcile_staging AND TARGET ")), suffix)
