@@ -1,7 +1,7 @@
 {
     "ModuleType": "Library",
     "Dependencies": {
-        "Public": [],
+        "Public": ["keke_storage"],
         "Private": [
             "keke_import",
             "nlohmann_json",

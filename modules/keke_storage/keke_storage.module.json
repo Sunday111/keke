@@ -1,0 +1,6 @@
+{
+    "ModuleType": "Library",
+    "Dependencies": {
+        "Public": ["nlohmann_json"]
+    }
+}

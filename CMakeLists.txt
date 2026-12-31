@@ -103,15 +103,18 @@ add_custom_target(yae_reconcile_staging ALL
     VERBATIM)
 
 
+# https://github.com/nlohmann/json develop
+set(YAE_nlohmann_json_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/nlohmann/json/develop)
+add_subdirectory(${YAE_nlohmann_json_SOURCES} yae_modules/nlohmann/json/develop SYSTEM)
+
+set(YAE_keke_storage_SOURCES modules/keke_storage)
+add_subdirectory(${YAE_keke_storage_SOURCES} yae_modules/modules/keke_storage SYSTEM)
+
 set(YAE_edt_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/edt/main/modules/edt)
 add_subdirectory(${YAE_edt_SOURCES} yae_modules/Sunday111/edt/main/modules/edt SYSTEM)
 
 set(YAE_keke_import_SOURCES modules/keke_import)
 add_subdirectory(${YAE_keke_import_SOURCES} yae_modules/modules/keke_import SYSTEM)
-
-# https://github.com/nlohmann/json develop
-set(YAE_nlohmann_json_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/nlohmann/json/develop)
-add_subdirectory(${YAE_nlohmann_json_SOURCES} yae_modules/nlohmann/json/develop SYSTEM)
 
 # https://github.com/madler/zlib v1.3.2
 set(YAE_zlib_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/madler/zlib/v1.3.2)
@@ -157,6 +160,9 @@ add_subdirectory(${YAE_keke_spatial_2d_SOURCES} yae_modules/modules/keke_spatial
 
 set(YAE_keke_drift_orchard_example_SOURCES development/examples/keke_drift_orchard_example)
 add_subdirectory(${YAE_keke_drift_orchard_example_SOURCES} yae_modules/development/examples/keke_drift_orchard_example SYSTEM)
+
+set(YAE_keke_scene_assets_SOURCES modules/keke_scene_assets)
+add_subdirectory(${YAE_keke_scene_assets_SOURCES} yae_modules/modules/keke_scene_assets SYSTEM)
 
 set(YAE_keke_cli_SOURCES modules/keke_cli)
 add_subdirectory(${YAE_keke_cli_SOURCES} yae_modules/modules/keke_cli SYSTEM)
@@ -518,6 +524,9 @@ add_subdirectory(${YAE_clip_tests_SOURCES} yae_modules/Sunday111/clip/main/modul
 set(YAE_AssTests_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/ass/main/modules/AssTests)
 add_subdirectory(${YAE_AssTests_SOURCES} yae_modules/Sunday111/ass/main/modules/AssTests SYSTEM)
 
+if(TARGET yae_reconcile_staging AND TARGET keke_storage)
+    add_dependencies(keke_storage yae_reconcile_staging)
+endif()
 if(TARGET yae_reconcile_staging AND TARGET edt)
     add_dependencies(edt yae_reconcile_staging)
 endif()
@@ -559,6 +568,9 @@ if(TARGET yae_reconcile_staging AND TARGET keke_spatial_2d)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_drift_orchard_example)
     add_dependencies(keke_drift_orchard_example yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_scene_assets)
+    add_dependencies(keke_scene_assets yae_reconcile_staging)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_cli)
     add_dependencies(keke_cli yae_reconcile_staging)

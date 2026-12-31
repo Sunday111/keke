@@ -8,6 +8,8 @@
 #include <keke_assets/catalogue.hpp>
 #include <keke_cli/cli.hpp>
 #include <keke_scene/schema.hpp>
+#include <keke_scene_assets/resolver.hpp>
+#include <optional>
 
 #include "commands.hpp"
 
@@ -40,6 +42,11 @@ clip::Command Commands(std::string_view slug)
             .AddCommand(Leaf("inspect", "Show scene data and revision").Positional("SCENE", false))
             .AddCommand(Leaf("validate", "Check the hierarchy and game").Positional("SCENE", false))
             .AddCommand(
+                Leaf("migrate-assets", "Replace visual paths in this scene and its prefabs with imported asset IDs")
+                    .Flag("--dry-run", "Preview the change and inspect both revisions")
+                    .Option("--expect-revision", "REV", "Scene revision from the preview")
+                    .Option("--expect-asset-revision", "REV", "Asset revision from the preview"))
+            .AddCommand(
                 Leaf(
                     "apply",
                     R"(Apply a JSON document like {"version":1,"operations":[{"op":"set_field","object":"player","field":"speed","value":3}]}.
@@ -55,7 +62,7 @@ Use schema describe Object for fields. Supply --dry-run or --expect-revision.)")
             .AddCommand(Leaf("validate", "Diagnose stale or invalid assets"))
             .AddCommand(Leaf("dependencies", "List dependencies of one asset")
                             .Positional("ID")
-                            .Flag("--reverse", "List dependants"))
+                            .Flag("--reverse", "List asset dependants and scene users of the ID"))
             .AddCommand(Leaf("import", "Import or refresh a source")
                             .Positional("PATH")
                             .Option("--expect-revision", "REV", "Required revision from asset list"))
@@ -112,8 +119,8 @@ fs::path ScenePath(const clip::Result& args, std::string_view slug)
                 break;
             }
     }
-    const bool write =
-        (args.command == "apply" && !args.Contains("--dry-run")) || args.command == "import" || args.command == "move";
+    const bool write = ((args.command == "apply" || args.command == "migrate-assets") && !args.Contains("--dry-run")) ||
+                       args.command == "import" || args.command == "move";
     if (write && fs::weakly_canonical(path.parent_path()) == fs::weakly_canonical(staged.parent_path()))
         throw clip::ParseError("Staged scenes are read-only. Specify --project with a source scene.");
     return path;
@@ -196,13 +203,15 @@ Json AssetData(const Asset& asset)
 Json AssetCommand(const fs::path& path, const clip::Result& args, Json& result)
 {
     if (!fs::is_regular_file(path)) throw std::invalid_argument("Expected a project scene file");
-    Catalogue catalogue(path.parent_path());
+    const auto directory = fs::canonical(path.parent_path());
+    const auto root = ContentRoot(path.parent_path());
+    Catalogue catalogue(root);
     const auto revision = catalogue.Revision();
     result["revision"] = revision;
     if (args.command == "list")
     {
         Json assets = Json::array();
-        for (const auto& asset : catalogue.List()) assets.push_back(AssetData(asset));
+        for (const auto& asset : ScopedAssets(directory)) assets.push_back(AssetData(asset));
         return assets;
     }
     if (args.command == "validate")
@@ -215,29 +224,44 @@ Json AssetCommand(const fs::path& path, const clip::Result& args, Json& result)
         }
         return {{"valid", true}};
     }
-    if (args.command == "dependencies") return catalogue.Dependencies(*args.Get("ID"), args.Contains("--reverse"));
+    if (args.command == "dependencies")
+    {
+        const auto id = *args.Get("ID");
+        const bool reverse = args.Contains("--reverse");
+        auto dependencies = catalogue.Dependencies(id, reverse);
+        if (reverse)
+        {
+            const auto scene = LoadScene(path);
+            auto users = Json::array();
+            for (const auto& object : scene.objects)
+                if (object.visual && object.visual->asset_id && object.visual->asset_id->value == id)
+                    users.push_back(object.id);
+            result["scene_users"] = std::move(users);
+        }
+        return dependencies;
+    }
     const auto expected = args.Get("--expect-revision");
     if (!expected) throw clip::ParseError("Supply --expect-revision from asset list");
     if (*expected != revision) throw AssetConflict("Catalogue changed. Inspect asset list again.");
-    const auto destination = fs::path(*args.Get("PATH"));
-    const auto asset = args.command == "move" ? catalogue.Move(*args.Get("ID"), destination, revision)
-                                              : catalogue.Import(destination, revision);
+    auto destination = fs::path(*args.Get("PATH"));
+    if (directory != root)
+    {
+        if (args.command == "move" && std::ranges::none_of(
+                                          ScopedAssets(directory),
+                                          [&](const Asset& entry) { return entry.id == *args.Get("ID"); }))
+            throw std::invalid_argument("Unknown asset in scene directory");
+        destination = directory.lexically_relative(root) / destination;
+    }
+    auto asset = args.command == "move" ? catalogue.Move(*args.Get("ID"), destination, revision)
+                                        : catalogue.Import(destination, revision);
     result["revision"] = catalogue.Revision();
+    asset.path = (root / asset.path).lexically_relative(directory);
     return AssetData(asset);
 }
 
 void CheckVisualFiles(const Scene& scene, const fs::path& file)
 {
-    const auto root = fs::canonical(file.parent_path());
-    for (const auto& object : scene.objects)
-    {
-        if (!object.visual || object.visual->asset.empty()) continue;
-        const auto resolved = fs::weakly_canonical(root / object.visual->asset);
-        const auto local = resolved.lexically_relative(root);
-        if (local.empty() || *local.begin() == ".." || !fs::is_regular_file(resolved))
-            throw std::invalid_argument(
-                "Missing or external visual asset on " + object.id + ": " + object.visual->asset.string());
-    }
+    (void)ResolveVisualAssets(scene, file.parent_path());
 }
 
 Json Execute(std::string_view slug, const clip::Result& args, Json& result)
@@ -290,21 +314,38 @@ Json Execute(std::string_view slug, const clip::Result& args, Json& result)
         CreateGame(scene, 1, GameMode::Preview);
         return {{"valid", true}, {"objects", scene.objects.size()}};
     }
-    if (args.command == "apply")
+    if (args.command == "apply" || args.command == "migrate-assets")
     {
         const bool preview = args.Contains("--dry-run");
         const auto expected = args.Get("--expect-revision");
         if (!preview && !expected) throw clip::ParseError("Use --dry-run or --expect-revision REV");
         if (expected && *expected != revision) throw StaleRevision("Scene changed. Review a new dry run.");
-        const auto changes = cli::Edit(scene, ReadJsonFile(*args.Get("FILE")));
+        std::optional<Catalogue> catalogue;
+        Json changes;
+        if (args.command == "migrate-assets")
+        {
+            const auto expected_assets = args.Get("--expect-asset-revision");
+            if (!preview && !expected_assets) throw clip::ParseError("Supply --expect-asset-revision from the preview");
+            catalogue.emplace(ContentRoot(path.parent_path()));
+            const auto asset_revision = catalogue->Revision();
+            result["asset_revision"] = asset_revision;
+            if (expected_assets && *expected_assets != asset_revision)
+                throw AssetConflict("Catalogue changed. Review a new dry run.");
+            changes = cli::MigrateVisualAssets(scene, ScopedAssets(path.parent_path()));
+        }
+        else
+            changes = cli::Edit(scene, ReadJsonFile(*args.Get("FILE")));
         CheckVisualFiles(scene, path);
         CreateGame(scene, 1, GameMode::Preview);
+        if (catalogue && (preview || changes.empty()) && catalogue->Revision() != result.at("asset_revision"))
+            throw AssetConflict("Catalogue changed during migration. Review a new dry run.");
         if (!preview && !changes.empty())
         {
-            result["revision"] = SaveScene(path, scene, revision);
+            result["revision"] = SaveProjectScene(path, scene, revision, result.value("asset_revision", std::string{}));
         }
         return {{"dry_run", preview}, {"diff", changes}};
     }
+    CheckVisualFiles(scene, path);
     if (group == "scenario")
     {
         const auto scenario = ReadJsonFile(*args.Get("FILE"));

@@ -114,6 +114,64 @@ void TestSchema(const std::filesystem::path& path)
     Reject([&] { SceneFromJson(raw); });
 }
 
+void TestVisualIdentity(const std::filesystem::path& path)
+{
+    const AssetId first{"01234567-89ab-4def-89ab-0123456789ab"};
+    const AssetId second{"01234567-89ab-4def-89ab-0123456789ac"};
+    auto scene = SceneFromJson(Json::parse(R"({
+        "name":"Signs","objects":[],
+        "prefabs":{"sign":{"objects":[{"id":"icon","name":"Icon","visual":{"kind":"sprite","asset":"old.png"}}]}},
+        "instances":[{"id":"left","prefab":"sign"},{"id":"right","prefab":"sign"}]
+    })"));
+    const auto legacy = Revision(scene);
+    auto& icon = scene.objects.front();
+    for (const auto* bad :
+         {"",
+          "00000000-0000-0000-0000-000000000000",
+          "01234567-89AB-4def-89ab-0123456789ab",
+          "01234567089ab-4def-89ab-0123456789ab",
+          "01234567-89ab-4def-89ab-0123456789ag"})
+        Reject<std::invalid_argument>([&] { SetObjectField(icon, "visual.asset_id", bad); });
+    Reject<std::invalid_argument>([&] { SetObjectField(icon, "visual.asset_id", nullptr); });
+    Reject<std::invalid_argument>(
+        [&] { SetObjectField(icon, "visual", Json{{"kind", "sprite"}, {"asset", ""}, {"asset_id", first.value}}); });
+    Check(Revision(scene) == legacy);
+    SetObjectField(icon, "visual.asset_id", first.value);
+    Check(icon.visual->asset.empty() && icon.visual->asset_id == first);
+    Check(OverrideFields(scene, icon.id) == std::vector<std::string>{"visual.asset_id"});
+    const auto revision = SaveScene(path, scene);
+    Check(revision != legacy && revision == Revision(scene));
+    auto loaded = LoadScene(path);
+    Check(Revision(loaded) == revision && SaveScene(path, loaded, revision) == revision);
+    auto doc = SceneDocument(loaded);
+    auto& value = doc.at("instances").at(0).at("overrides").at("icon").at("visual").at("value");
+    Check(!value.contains("asset") && value.at("asset_id") == first.value);
+    value["asset"] = "bad.png";
+    Reject<std::invalid_argument>([&] { SceneFromJson(doc); });
+    value.erase("asset");
+    doc["prefabs"]["sign"]["objects"][0]["visual"]["rotation"] = 2;
+    auto updated = SceneFromJson(doc);
+    Check(updated.objects.front().visual->asset_id == first && Near(updated.objects.front().visual->rotation, 2));
+    RevertOverride(scene, "left/icon", "visual.asset_id");
+    Check(Revision(scene) == legacy);
+    SetObjectField(loaded.objects.front(), "visual.rotation", 1);
+    ApplyOverride(loaded, "left/icon", "visual.asset_id");
+    Check(loaded.objects.back().visual->asset_id == first && Near(loaded.objects.back().visual->rotation, 0));
+    Check(OverrideFields(loaded, "left/icon") == std::vector<std::string>{"visual.rotation"});
+    SetObjectField(loaded.objects.front(), "visual.asset", "new.png");
+    Check(!loaded.objects.front().visual->asset_id);
+    RevertOverride(loaded, "left/icon", "visual.asset");
+    Check(loaded.objects.front().visual->asset_id == first);
+    SetObjectField(loaded.objects.front(), "visual.asset_id", second.value);
+    ApplyOverride(loaded, "left/icon", "visual.asset_id");
+    Check(loaded.objects.back().visual->asset_id == second);
+    const auto promoted = SaveScene(path, loaded);
+    Check(Revision(LoadScene(path)) == promoted);
+    loaded.objects.front().visual->asset = "ambiguous.png";
+    Reject<std::invalid_argument>([&] { SaveScene(path, loaded); });
+    Check(Revision(LoadScene(path)) == promoted);
+}
+
 void TestGraph()
 {
     auto scene = SceneFromJson(Json::parse(R"({
@@ -465,6 +523,7 @@ int main()
 {
     Fixture fixture;
     TestSchema(fixture.directory + "/schema.json");
+    TestVisualIdentity(fixture.directory + "/visual.json");
     TestGraph();
     TestTransforms(fixture.directory + "/poses.json");
     TestFiles(fixture.directory + "/scene.json");

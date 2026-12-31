@@ -1,190 +1,34 @@
-#include <fcntl.h>
-#include <sys/file.h>
-#include <unistd.h>
-
 #include <algorithm>
-#include <cctype>
-#include <cerrno>
-#include <cstdint>
 #include <format>
-#include <fstream>
 #include <keke_assets/catalogue.hpp>
 #include <keke_import/obj.hpp>
+#include <keke_storage/json.hpp>
 #include <klvk/image/image_decoder.hpp>
 #include <map>
 #include <nlohmann/json.hpp>
-#include <random>
 #include <set>
 #include <span>
 #include <stdexcept>
+
+#include "asset_files.hpp"
 
 namespace keke
 {
 namespace
 {
-namespace fs = std::filesystem;
+using namespace asset_files;
 using Json = nlohmann::json;
-constexpr std::string_view suffix = ".meta.json";
-
-class WriteLock
-{
-public:
-    explicit WriteLock(const fs::path& root) : fd_(open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC))
-    {
-        if (fd_ < 0) throw std::system_error(errno, std::generic_category(), root.string());
-        if (flock(fd_, LOCK_EX) != 0)
-        {
-            auto code = errno;
-            close(fd_);
-            throw std::system_error(code, std::generic_category(), root.string());
-        }
-    }
-    WriteLock(const WriteLock&) = delete;
-    WriteLock& operator=(const WriteLock&) = delete;
-    ~WriteLock() { close(fd_); }
-
-private:
-    int fd_;
-};
-
-std::string Kind(const fs::path& path)
-{
-    auto ext = path.extension().string();
-    for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    if (ext == ".obj") return "mesh";
-    if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".ppm") return "texture";
-    return {};
-}
-
-std::string Hash(std::string_view data)
-{
-    std::uint64_t value = 14695981039346656037ULL;
-    for (char c : data) value = (value ^ static_cast<unsigned char>(c)) * 1099511628211ULL;
-    return std::format("{:016x}", value);
-}
-
-std::string NewId()
-{
-    std::random_device random;
-    std::string id = "00000000-0000-4000-8000-000000000000";
-    for (std::size_t i = 0; i < id.size(); ++i)
-        if (id[i] == '0') id[i] = "0123456789abcdef"[random() & 15u];
-    return id;
-}
-
-void CheckId(std::string_view id)
-{
-    constexpr std::string_view pattern = "00000000-0000-0000-0000-000000000000";
-    if (id.size() != pattern.size() || id == pattern) throw std::invalid_argument("Invalid asset ID");
-    for (std::size_t i = 0; i < id.size(); ++i)
-        if (pattern[i] == '-' ? id[i] != '-' : !std::string_view("0123456789abcdef").contains(id[i]))
-            throw std::invalid_argument("Invalid asset ID");
-}
-
-fs::path Checked(const fs::path& root, const fs::path& path)
-{
-    if (path.empty() || path.is_absolute() || Kind(path).empty() || path.string().contains('\0'))
-        throw std::invalid_argument("Expected a content-relative mesh or texture path");
-    auto current = root;
-    for (const auto& part : path)
-    {
-        if (part == ".." || part == "." || part == ".keke")
-            throw std::invalid_argument("Invalid asset path " + path.string());
-        current /= part;
-        if (fs::is_symlink(fs::symlink_status(current)))
-            throw std::invalid_argument("Asset symlink: " + current.string());
-    }
-    return current;
-}
-
-fs::path Sidecar(const fs::path& path)
-{
-    return path.string() + std::string(suffix);
-}
-
-std::string Read(const fs::path& path)
-{
-    if (!fs::is_regular_file(fs::symlink_status(path)))
-        throw std::invalid_argument("Missing or non-regular asset: " + path.string());
-    auto size = fs::file_size(path);
-    if (size > 32 * 1024 * 1024) throw std::invalid_argument("Asset exceeds 32 MiB: " + path.string());
-    std::ifstream file(path, std::ios::binary);
-    std::string result(static_cast<std::size_t>(size), '\0');
-    if (!file.read(result.data(), static_cast<std::streamsize>(size)))
-        throw std::runtime_error("Cannot read " + path.string());
-    return result;
-}
-
-void Publish(const fs::path& path, std::string_view data)
-{
-    fs::create_directories(path.parent_path());
-    const auto tmp = path.parent_path() / (".import-" + NewId());
-    try
-    {
-        std::ofstream output(tmp, std::ios::binary);
-        output.write(data.data(), static_cast<std::streamsize>(data.size()));
-        output.close();
-        if (!output) throw std::runtime_error("Cannot write " + path.string());
-        fs::rename(tmp, path);
-    }
-    catch (...)
-    {
-        std::error_code ignored;
-        fs::remove(tmp, ignored);
-        throw;
-    }
-}
-
-std::vector<fs::path> Files(const fs::path& root)
-{
-    std::vector<fs::path> files;
-    for (auto it = fs::recursive_directory_iterator(root); it != fs::recursive_directory_iterator(); ++it)
-    {
-        const auto& path = it->path();
-        if (path.filename() == ".keke")
-        {
-            it.disable_recursion_pending();
-            continue;
-        }
-        if (it->is_symlink()) throw std::invalid_argument("Asset symlink: " + path.string());
-        if (it->is_regular_file() && (!Kind(path).empty() || path.string().ends_with(suffix)))
-            files.push_back(path.lexically_relative(root));
-    }
-    std::ranges::sort(files);
-    return files;
-}
-
-Asset Describe(const fs::path& relative, const Json& meta)
-{
-    Asset asset;
-    asset.path = relative;
-    asset.id = meta.at("id").get<std::string>();
-    CheckId(asset.id);
-    asset.kind = Kind(relative);
-    if (meta.at("kind") != asset.kind || meta.at("version") != 1 || !meta.at("settings").is_object())
-        throw std::invalid_argument("Unsupported asset metadata: " + relative.string());
-    asset.dependencies = meta.at("dependencies").get<std::vector<std::string>>();
-    for (const auto& dep : asset.dependencies) CheckId(dep);
-    asset.generation = meta.value("generation", std::string{});
-    return asset;
-}
-
 std::string Generation(std::string_view data, Json meta, const std::vector<Asset>& assets)
 {
     meta.erase("generation");
-    std::string key = Hash(data) + meta.dump();
+    std::string key = Fingerprint(data) + meta.dump();
     for (const auto& dependency : meta.at("dependencies"))
     {
         auto found = std::ranges::find(assets, dependency.get<std::string>(), &Asset::id);
         if (found == assets.end()) throw std::invalid_argument("Missing dependency " + dependency.dump());
         key += found->generation;
     }
-    return Hash(key);
-}
-
-void CheckRevision(const Catalogue& catalogue, std::string_view expected)
-{
-    if (!expected.empty() && catalogue.Revision() != expected) throw AssetConflict("Stale asset revision");
+    return Fingerprint(key);
 }
 
 std::string Cook(const fs::path& path, std::string_view source)
@@ -214,32 +58,24 @@ std::string Cook(const fs::path& path, std::string_view source)
         throw std::invalid_argument("Invalid or oversized texture " + path.string());
     return std::string(source);
 }
-}  // namespace
-
-Catalogue::Catalogue(const fs::path& content_root, fs::path cache_root) : root_(fs::canonical(content_root))
-{
-    auto project = root_.parent_path().filename() == "content" ? root_.parent_path().parent_path() : root_;
-    cache_ = cache_root.empty() ? project / ".keke" / "imported" : std::move(cache_root);
-}
-
-std::string Catalogue::Revision() const
+std::string ReadRevision(const fs::path& root)
 {
     std::string bytes;
-    for (const auto& path : Files(root_)) bytes += Hash(path.string()) + Hash(Read(root_ / path));
-    return Hash(bytes);
+    for (const auto& path : Files(root)) bytes += Fingerprint(path.string()) + Fingerprint(Read(root / path));
+    return Fingerprint(bytes);
 }
 
-std::vector<Asset> Catalogue::List() const
+std::vector<Asset> ReadAssets(const fs::path& root)
 {
     std::vector<Asset> assets;
     std::map<std::string, std::size_t> index;
     std::vector<Json> metadata;
-    for (const auto& path : Files(root_))
+    for (const auto& path : Files(root))
     {
         if (!path.string().ends_with(suffix)) continue;
         const fs::path source = path.string().substr(0, path.string().size() - suffix.size());
-        Checked(root_, source);
-        metadata.push_back(Json::parse(Read(root_ / path)));
+        Checked(root, source);
+        metadata.push_back(ReadJson(root / path));
         Asset asset = Describe(source, metadata.back());
         auto [it, inserted] = index.emplace(asset.id, assets.size());
         if (!inserted)
@@ -262,12 +98,126 @@ std::vector<Asset> Catalogue::List() const
             self(j);
             if (assets[j].stale) asset.stale = true;
         }
-        if (asset.generation != Generation(Read(root_ / asset.path), metadata[i], assets)) asset.stale = true;
+        if (asset.generation != Generation(Read(root / asset.path), metadata[i], assets)) asset.stale = true;
         visiting.erase(asset.id);
         done[i] = true;
     };
     for (std::size_t i = 0; i < assets.size(); ++i) visit(i);
     return assets;
+}
+
+std::set<std::string_view> AffectedAssets(const std::vector<Asset>& assets, std::string_view id)
+{
+    std::map<std::string_view, std::vector<std::string_view>> dependants;
+    for (const auto& asset : assets)
+        for (const auto& dependency : asset.dependencies) dependants[dependency].push_back(asset.id);
+    std::set<std::string_view> affected{id};
+    std::vector<std::string_view> work{id};
+    while (!work.empty())
+    {
+        const auto current = work.back();
+        work.pop_back();
+        const auto found = dependants.find(current);
+        if (found == dependants.end()) continue;
+        for (auto dependant : found->second)
+            if (affected.insert(dependant).second) work.push_back(dependant);
+    }
+    return affected;
+}
+
+void CheckReferences(
+    const fs::path& root,
+    const fs::path& from,
+    const fs::path& to,
+    const std::set<std::string_view>& affected)
+{
+    for (const auto& document : Files(root, FileSet::Documents))
+    {
+        const auto path = root / document;
+        const auto scope = path.parent_path();
+        const auto data = ReadJson(path);
+        if (path.filename() == "required-assets.json")
+        {
+            if (!data.is_array()) throw std::invalid_argument("Invalid required assets: " + path.string());
+            for (const auto& required : data)
+                if (Checked(scope, required.get<std::string>()) == from)
+                    throw std::invalid_argument("Asset required by game code: " + path.string());
+            continue;
+        }
+
+        const auto local = [&](const fs::path& file)
+        {
+            const auto relative = file.lexically_relative(scope);
+            return !relative.empty() && *relative.begin() != "..";
+        };
+        const bool leaves_scope = local(from) && !local(to);
+        const auto matches = [&](const Json& visual)
+        {
+            const auto asset = visual.find("asset");
+            if (asset != visual.end() && asset->is_string() &&
+                (scope / asset->get_ref<const std::string&>()).lexically_normal() == from)
+                return true;
+            const auto asset_id = visual.find("asset_id");
+            return leaves_scope && asset_id != visual.end() && asset_id->is_string() &&
+                   affected.contains(asset_id->get_ref<const std::string&>());
+        };
+        const auto uses = [&](this auto& self, const Json& node) -> bool
+        {
+            if (!node.is_structured()) return false;
+            if (node.contains("visual"))
+            {
+                const auto& visual = node.at("visual");
+                if (matches(visual) || (visual.contains("base") && matches(visual.at("base"))) ||
+                    (visual.contains("value") && matches(visual.at("value"))))
+                    return true;
+            }
+            for (const auto& child : node)
+                if (self(child)) return true;
+            return false;
+        };
+        if (uses(data)) throw std::invalid_argument("Asset still referenced by " + path.string());
+    }
+}
+
+void CheckRevision(const fs::path& root, std::string_view expected)
+{
+    if (!expected.empty() && ReadRevision(root) != expected) throw AssetConflict("Stale asset revision");
+}
+
+}  // namespace
+
+Catalogue::Catalogue(const fs::path& content_root, fs::path cache_root)
+{
+    fs::path current;
+    for (const auto& part : fs::absolute(content_root))
+    {
+        current /= part;
+        if (fs::is_symlink(fs::symlink_status(current)))
+            throw std::invalid_argument("Asset root symlink: " + current.string());
+    }
+    root_ = fs::canonical(content_root);
+    CatalogueLock lock(root_);
+    auto project = root_.parent_path().filename() == "content" ? root_.parent_path().parent_path() : root_;
+    cache_ = cache_root.empty() ? project / ".keke" / "imported" : std::move(cache_root);
+}
+
+std::string Catalogue::Revision() const
+{
+    CatalogueLock lock(root_);
+    return ReadRevision(root_);
+}
+
+std::vector<Asset> Catalogue::List() const
+{
+    CatalogueLock lock(root_);
+    return ReadAssets(root_);
+}
+
+std::vector<Asset> Catalogue::List(const DirectoryLock& writer, std::string_view expected_revision) const
+{
+    RecoverIfNeeded(root_, writer);
+    CheckRevision(root_, expected_revision);
+    return ReadAssets(root_);
 }
 
 std::vector<std::string> Catalogue::Dependencies(std::string_view id, bool reverse) const
@@ -287,12 +237,16 @@ std::vector<std::string> Catalogue::Validate() const
     std::vector<std::string> issues;
     try
     {
-        auto assets = List();
-        if (fs::exists(root_ / "required-assets.json"))
+        CatalogueLock lock(root_);
+        auto assets = ReadAssets(root_);
+        for (const auto& document : Files(root_, FileSet::Documents))
         {
-            auto required = Json::parse(Read(root_ / "required-assets.json")).get<std::vector<std::string>>();
-            for (const auto& path : required)
-                if (!fs::is_regular_file(Checked(root_, path))) issues.push_back("Missing game asset: " + path);
+            if (document.filename() != "required-assets.json") continue;
+            const auto path = root_ / document;
+            const auto required = ReadJson(path).get<std::vector<std::string>>();
+            for (const auto& entry : required)
+                if (!fs::is_regular_file(Checked(path.parent_path(), entry)))
+                    issues.push_back("Missing game asset: " + (document.parent_path() / entry).generic_string());
         }
         for (const auto& path : Files(root_))
             if (!Kind(path).empty() && !fs::exists(Sidecar(root_ / path)))
@@ -327,16 +281,17 @@ fs::path Catalogue::Artifact(const Asset& asset) const
 
 Asset Catalogue::Import(const fs::path& relative_path, std::string_view expected_revision)
 {
-    WriteLock lock(root_);
+    CatalogueLock lock(root_, DirectoryLock::Access::Write);
     const auto path = Checked(root_, relative_path);
     const auto sidecar = Sidecar(path);
-    auto revision = Revision();
+    auto revision = ReadRevision(root_);
     if (!expected_revision.empty() && expected_revision != revision) throw AssetConflict("Stale asset revision");
-    auto assets = List();
+    auto assets = ReadAssets(root_);
     const auto data = Read(path);
     Json meta;
-    if (fs::exists(sidecar))
-        meta = Json::parse(Read(sidecar));
+    const bool had_sidecar = Present(sidecar);
+    if (had_sidecar)
+        meta = ReadJson(sidecar);
     else
     {
         std::string id;
@@ -360,58 +315,33 @@ Asset Catalogue::Import(const fs::path& relative_path, std::string_view expected
     for (auto curr = artifact; !curr.empty() && curr != curr.root_path(); curr = curr.parent_path())
         if (fs::is_symlink(fs::symlink_status(curr))) throw std::invalid_argument("Cache symlink: " + curr.string());
     const auto payload = Cook(path, data);
-    if (!fs::exists(artifact) || Read(artifact) != payload) Publish(artifact, payload);
-    CheckRevision(*this, revision);
+    if (!fs::exists(artifact) || Read(artifact) != payload) Publish(artifact, {payload}, Present(artifact));
+    CheckRevision(root_, revision);
     if (meta.value("generation", std::string{}) != asset.generation)
     {
         meta["generation"] = asset.generation;
-        Publish(sidecar, meta.dump(2) + "\n");
+        Publish(sidecar, {meta.dump(2) + "\n"}, had_sidecar);
     }
     return asset;
 }
 
 Asset Catalogue::Move(std::string_view id, const fs::path& destination, std::string_view expected_revision)
 {
-    WriteLock lock(root_);
-    auto assets = List();
+    CatalogueLock lock(root_, DirectoryLock::Access::Write);
+    auto assets = ReadAssets(root_);
     auto found = std::ranges::find(assets, id, &Asset::id);
     if (found == assets.end()) throw std::invalid_argument("Unknown asset ID");
-    const auto reference = found->path.generic_string();
-    for (const auto& entry : fs::recursive_directory_iterator(root_))
-    {
-        const auto& path = entry.path();
-        if (path.extension() != ".json" || path.string().ends_with(suffix) || !entry.is_regular_file()) continue;
-        auto data = Json::parse(Read(path), nullptr, false);
-        if (path.filename() == "required-assets.json" && data.is_array() &&
-            std::find(data.begin(), data.end(), reference) != data.end())
-            throw std::invalid_argument("Asset required by game code: " + reference);
-        if (data.is_discarded() || !data.is_object() || !data.contains("objects")) continue;
-        auto uses = [&](this auto& self, const Json& node) -> bool
-        {
-            if (node.is_string()) return node.get_ref<const std::string&>() == reference;
-            if (node.is_structured())
-                for (const auto& value : node)
-                    if (self(value)) return true;
-            return false;
-        };
-        if (uses(data)) throw std::invalid_argument("Asset still referenced by " + path.string());
-    }
-    auto from = root_ / found->path;
-    auto to = Checked(root_, destination);
-    if (from.extension() != to.extension() || fs::exists(to) || fs::exists(fs::symlink_status(Sidecar(to))))
+    const auto from = Checked(root_, found->path);
+    const auto to = Checked(root_, destination);
+    if (from.extension() != to.extension() || Present(to) || Present(Sidecar(to)))
         throw std::invalid_argument("Conflicting asset destination: " + destination.string());
-    CheckRevision(*this, expected_revision);
-    fs::create_directories(to.parent_path());
-    fs::rename(from, to);
-    try
-    {
-        fs::rename(Sidecar(from), Sidecar(to));
-    }
-    catch (...)
-    {
-        fs::rename(to, from);
-        throw;
-    }
+    CheckReferences(root_, from, to, AffectedAssets(assets, id));
+    const auto source = Read(from);
+    const auto metadata = Read(Sidecar(from));
+    if (Describe(found->path, ParseDocument(Sidecar(from), metadata)).id != id)
+        throw AssetConflict("Asset identity changed");
+    CheckRevision(root_, expected_revision);
+    MovePair(root_, *found, destination, source, metadata);
     found->path = destination;
     return *found;
 }

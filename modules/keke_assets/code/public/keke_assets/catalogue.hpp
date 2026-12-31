@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <keke_storage/directory_lock.hpp>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -28,6 +29,7 @@ class Catalogue
 public:
     explicit Catalogue(const std::filesystem::path& content_root, std::filesystem::path cache_root = {});
     [[nodiscard]] std::vector<Asset> List() const;
+    [[nodiscard]] std::vector<Asset> List(const DirectoryLock& writer, std::string_view expected_revision) const;
     [[nodiscard]] std::string Revision() const;
     [[nodiscard]] std::vector<std::string> Dependencies(std::string_view id, bool reverse = false) const;
     [[nodiscard]] std::vector<std::string> Validate() const;

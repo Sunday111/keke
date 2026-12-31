@@ -1,13 +1,11 @@
 #include "scene_file.hpp"
 
 #include <fcntl.h>
-#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <cerrno>
 #include <cstdint>
-#include <format>
 #include <keke_scene/scene.hpp>
 #include <stdexcept>
 #include <system_error>
@@ -59,28 +57,20 @@ std::string Read(const std::filesystem::path& path)
     return result;
 }
 
-std::string Revision(std::string_view source)
-{
-    std::uint64_t hash = 14695981039346656037ULL;
-    for (char c : source)
-    {
-        hash ^= static_cast<unsigned char>(c);
-        hash *= 1099511628211ULL;
-    }
-    return std::format("{:016x}", hash);
-}
-
-void Write(const std::filesystem::path& path, std::string_view bytes, std::string_view expected_revision)
+void Write(
+    const DirectoryLock& writer,
+    const std::filesystem::path& path,
+    std::string_view bytes,
+    std::string_view expected_revision)
 {
     if (bytes.size() > max_bytes) throw std::invalid_argument("Scene exceeds 16 MiB");
     const auto parent = path.has_parent_path() ? path.parent_path() : std::filesystem::path(".");
-    Descriptor directory(parent, open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-    if (flock(directory.fd, LOCK_EX) != 0) Fail(parent);
-
+    writer.RequireWrite(parent);
     const auto status = std::filesystem::symlink_status(path);
     if (std::filesystem::exists(status) && !std::filesystem::is_regular_file(status))
         throw std::invalid_argument("Scene must be a regular file");
-    if (!expected_revision.empty() && (!std::filesystem::exists(status) || Revision(Read(path)) != expected_revision))
+    if (!expected_revision.empty() &&
+        (!std::filesystem::exists(status) || Fingerprint(Read(path)) != expected_revision))
         throw StaleRevision("Scene changed on disk. Reload and review changes before saving.");
 
     auto temporary = (parent / ".keke-save-XXXXXX").string();
@@ -104,6 +94,6 @@ void Write(const std::filesystem::path& path, std::string_view bytes, std::strin
         unlink(temporary.c_str());
         throw;
     }
-    if (fsync(directory.fd) != 0) Fail(parent);
+    writer.Sync();
 }
 }  // namespace keke::scene_file

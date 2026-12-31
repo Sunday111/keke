@@ -3,6 +3,7 @@
     "Dependencies": {
         "Public": [],
         "Private": [
+            "keke_scene_assets",
             "keke_scene",
             "clip",
             "keke_assets"

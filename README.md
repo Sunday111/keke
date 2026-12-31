@@ -88,7 +88,7 @@ All engine libraries live directly under [modules](modules) in the `keke` packag
 
 A [World](modules/keke_world/code/public/keke_world/world.hpp) owns a hierarchy of game objects. Objects own components. Use handles across lifetime changes and defer structural edits during updates. Preview prepares a world without starting gameplay. The [game interface](modules/keke_game/code/public/keke_game/game.hpp) keeps simulation independent of the graphics API. A consumer can link just `keke_world`.
 
-See the [scene schema](documentation/schema.md), [visual authoring guide](documentation/visuals.md), [Linux packaging instructions](documentation/packaging.md) and [performance guide](documentation/performance.md).
+See the [scene schema](documentation/schema.md), [visual authoring guide](documentation/visuals.md), [asset migration and recovery](documentation/assets.md), [Linux packaging instructions](documentation/packaging.md) and [performance guide](documentation/performance.md).
 
 ## Checks
 
@@ -107,4 +107,4 @@ The render and desktop checks work offscreen with Mesa Lavapipe for Vulkan or ll
 
 ## Current limits
 
-The editor supports edge docking, tabs, floating panels and single selection. Child visuals inherit translation and enabled state. Visual rotation and scale apply locally. Individual structural changes to prefab instances require unpacking. Imports are synchronous. Scenes reference assets by path and Play snapshots do not freeze external files or binaries. Save protects a single scene against stale writes. There is no multi-file recovery journal. Treat the formats as development formats.
+The editor supports edge docking, tabs, floating panels and single selection. Child visuals inherit position, rotation, scale and enabled state. Individual structural changes to prefab instances require unpacking. Imports are synchronous. Imported visuals use stable asset IDs. Existing path references require explicit migration. Play snapshots do not freeze external files or binaries. Save protects a single scene against stale writes. Recovery journals cover source and sidecar moves only. Treat the formats as development formats.

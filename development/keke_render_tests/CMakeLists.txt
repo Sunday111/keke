@@ -7,7 +7,8 @@ add_executable(keke_render_tests ${module_source_files})
 set_generic_compiler_options(keke_render_tests PRIVATE)
 target_link_libraries(keke_render_tests PRIVATE keke_klvk
                                                 klvk
-                                                keke_scene)
+                                                keke_scene
+                                                keke_scene_assets)
 target_include_directories(keke_render_tests PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/code/public)
 target_include_directories(keke_render_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/code/private)
 enable_debug_info_compression_for(keke_render_tests)

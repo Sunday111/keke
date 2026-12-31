@@ -7,6 +7,8 @@ description: Add a Keke texture or static OBJ mesh, trace missing content or dia
 
 Identify the gameplay library's `CopyDirectoriesAfterBuild` and its source `content/<slug>/` directory. Search for path references in gameplay code, authored data and packaging inputs. Paths can be assembled at runtime. Check both literals and the code constructing filenames before a rename.
 
+Inspect `visual.asset_id` on scene objects and prefab instances. For old visual paths, import the sources and preview `scene migrate-assets --dry-run --project "$SCENE" --json`. Check the diff. Pass the reviewed scene `revision` as `--expect-revision` and `asset_revision` as `--expect-asset-revision` to commit without `--dry-run`. Recheck the preview and expect an empty diff. Never rewrite source JSON with search and replace. Reverse dependency output includes the selected scene’s resolved `scene_users`.
+
 Use the project map's `GAME` and `SCENE`. Run `"$GAME" asset list --project "$SCENE" --json` and inspect the catalogue. Use `asset dependencies ID --reverse` for recorded dependants and `asset validate` to find invalid or stale entries. Include the source scene path on each command.
 
 For an intended import, pass `asset import PATH --expect-revision REV`. For a move use `asset move ID PATH --expect-revision REV` so the sidecar follows the source. The CLI resolves these paths relative to the scene directory. Supply the top-level revision from the reviewed **asset list**. The scene revision is separate. Check the source diff, validate and inspect the new catalogue after each write.

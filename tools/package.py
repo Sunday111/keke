@@ -16,6 +16,10 @@ def files(root, *, exclude_cache=False):
     if root.is_symlink() or not root.is_dir():
         raise ValueError(f"Expected a directory: {root}")
     for path in sorted(root.rglob("*")):
+        if exclude_cache and path.name in {".keke-move.pending", ".keke-move.committed"}:
+            raise ValueError(f"Unfinished asset move at {path}. Open the source catalogue before packaging.")
+        if exclude_cache and re.fullmatch(r"\.import-[0-9a-f-]{36}|\.keke-save-[A-Za-z0-9]{6}", path.name):
+            continue
         if exclude_cache and ".keke" in path.relative_to(root).parts:
             continue
         if path.is_symlink() or not (path.is_file() or path.is_dir()):

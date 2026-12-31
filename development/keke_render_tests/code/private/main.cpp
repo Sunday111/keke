@@ -5,6 +5,7 @@
 #include <keke_klvk/projection.hpp>
 #include <keke_klvk/renderer.hpp>
 #include <keke_scene/visuals.hpp>
+#include <keke_scene_assets/resolver.hpp>
 #include <klvk/application.hpp>
 #include <klvk/filesystem/filesystem.hpp>
 #include <klvk/image/image_decoder.hpp>
@@ -24,7 +25,7 @@ void Require(bool condition, const char* diagnostic)
     if (!condition) throw std::runtime_error(diagnostic);
 }
 
-void CheckVisuals(Frame& frame, const fs::path& root)
+void CheckVisuals(Frame& frame, const fs::path& root, const AssetId& texture, const AssetId& model)
 {
     Scene scene;
     scene.objects.resize(3);
@@ -36,16 +37,18 @@ void CheckVisuals(Frame& frame, const fs::path& root)
     sprite.parent = group.id;
     sprite.id = "badge";
     sprite.position = {-5, -5, 0};
-    sprite.visual = Visual{VisualKind::Sprite, "blue.ppm", {2, 1, 1}, 0.5f};
+    sprite.visual = Visual{VisualKind::Sprite, {}, {2, 1, 1}, 0.5f, {1, 1, 1, 1}, texture};
     auto& mesh = scene.objects[2];
     mesh.parent = group.id;
     mesh.id = "mesh";
     mesh.position = {-5, -2, 0};
-    mesh.visual = Visual{VisualKind::Mesh, "panel.obj", {3, 3, 3}, 0.2f};
-    AppendVisuals(frame, scene, root);
+    mesh.visual = Visual{VisualKind::Mesh, {}, {3, 3, 3}, 0.2f, {1, 1, 1, 1}, model};
+    const auto paths = ResolveVisualAssets(scene, root);
+    Require(paths.at(1) == "moved/blue.ppm" && paths.at(2) == "moved/panel.obj", "ID did not follow source");
+    AppendVisuals(frame, scene, root, nullptr, paths);
     Require(frame.sprites.size() == 3 && frame.boxes.size() == 3, "Inactive child still visible");
     group.enabled = true;
-    AppendVisuals(frame, scene, root);
+    AppendVisuals(frame, scene, root, nullptr, paths);
     Require(frame.sprites.size() == 4 && frame.boxes.size() == 4, "Missing visuals");
     const auto& badge = frame.sprites.back();
     Require(
@@ -55,7 +58,8 @@ void CheckVisuals(Frame& frame, const fs::path& root)
     group.scale = {2, 3, 1};
     group.rotation = {{0, 0, 1}, 1};
     Frame transformed;
-    AppendVisuals(transformed, scene, root);
+    AppendVisuals(transformed, scene, root, nullptr, paths);
+    sprite.visual->asset_id.reset();
     const auto& rotated = transformed.sprites.front();
     Require((rotated.center - SpritePosition({16, -8, 0})).Length() < .001f, "Parent rotation lost");
     Require(std::abs(rotated.Model().x.y() + 320.f * std::cos(.5f)) < .001f, "Sprite axes lost");
@@ -89,6 +93,11 @@ private:
         renderer_ = std::make_unique<Renderer>(*this, content_);
         graphics_.emplace(*this);
         stream_.emplace(*graphics_);
+        Catalogue catalogue(content_ / "level");
+        texture_.value = catalogue.Import("blue.ppm").id;
+        model_.value = catalogue.Import("panel.obj").id;
+        catalogue.Move(texture_.value, "moved/blue.ppm");
+        catalogue.Move(model_.value, "moved/panel.obj");
     }
 
     void Tick() override
@@ -109,7 +118,7 @@ private:
         frame.sprites.push_back({{290, 150}, {180, 180}, {1, 1, 1, 1}, 0.4f, "blue.ppm"});
         frame.sprites.push_back({{440, 150}, {180, 180}, {0, 1, 0, 1}});
 
-        CheckVisuals(frame, content_ / "level");
+        CheckVisuals(frame, content_ / "level", texture_, model_);
         frame.sprites.push_back({{1030, 150}, {150, 150}, {1, 1, 1, 1}, 0.f, "quadrants.ppm"});
         // Same geometry and texture, so the translucent sprite is a second instance in the same draw.
         frame.sprites.push_back({{900, 500}, {100, 100}, {1, 0, 0, 1}});
@@ -127,7 +136,12 @@ private:
         renderer_->Draw(frame, offset, size);
         if (++tick_ == 5)
         {
-            klvk::Filesystem::WriteFile(content_ / "level" / "blue.ppm", klvk::AsBytes("P6\n1 1\n255\n\377\001\377"));
+            klvk::Filesystem::WriteFile(
+                content_ / "level" / "moved/blue.ppm",
+                klvk::AsBytes("P6\n1 1\n255\n\377\001\377"));
+            Require(
+                Catalogue(content_ / "level").Import("moved/blue.ppm").id == texture_.value,
+                "Reimport changed identity");
             renderer_->InvalidateScene();
         }
         frame.boxes[0].color = {1, 0, 1, 1};
@@ -140,6 +154,7 @@ private:
     std::optional<klvk::rhi::Graphics> graphics_;
     std::optional<klvk::rhi::VertexStream> stream_;
     std::array<bool, kFramesInFlight> warmed_{};
+    AssetId texture_, model_;
     u32 tick_ = 0;
     fs::path content_;
     std::unique_ptr<Renderer> renderer_;

@@ -1,6 +1,6 @@
 # Adding a sprite or mesh to a scene
 
-Select an object in **Hierarchy**. In **Inspector**, choose **+ Sprite** for a rectangle or **+ Mesh** for a box. Edit the scale, rotation and colour. To use an asset instead of the built-in shape, select an image or OBJ in **Content** and use **Assign to selected**. Save the scene to retain the change.
+Select an object in **Hierarchy**. In **Inspector**, choose **+ Sprite** for a rectangle or **+ Mesh** for a box. Edit the scale, rotation and colour. To use an asset instead of the built-in shape, select an image or OBJ in **Content**, click **Import** and use **Assign to selected**. See [asset migration and recovery](assets.md) for existing paths. Save the scene to retain the change.
 
 An object owns at most one visual. Use a child object for a second visual or an offset. Children inherit the parent’s position, rotation, scale and effective enabled state. Use **Transform → Local rotation and scale** for the entire subtree. The Inspector shows rotation in radians about X, Y and Z. Sprites must remain in the XY plane. The Sprite and Mesh sections control only the artwork. Gameplay code owns collision shapes.
 
@@ -17,7 +17,7 @@ An example scene object with an image is
   "position": [2, 1, 0],
   "visual": {
     "kind": "sprite",
-    "asset": "images/badge.png",
+    "asset_id": "71480a60-c1a5-4215-b809-55fa64c2f912",
     "scale": [2, 1, 1],
     "rotation": 0.25,
     "tint": [1, 0.9, 0.75, 1]
@@ -28,6 +28,7 @@ An example scene object with an image is
 | Property | Meaning |
 | --- | --- |
 | `kind` | `sprite` accepts PNG, JPEG and binary P6 PPM. `mesh` accepts static OBJ. |
+| `asset_id` | UUID of a matching imported texture or mesh. Use the ID returned by import. Supply at most one of `asset_id` and `asset`. |
 | `asset` | Path below the directory of the scene file. Omit or use an empty string for a built-in rectangle or unit cube. Absolute paths, parent components and symbolic links escaping the directory are rejected. |
 | `scale` | Three positive finite multipliers, defaulting to one. Sprite size uses X and Y only. Imported mesh vertices remain in their authored units. |
 | `rotation` | Radians about positive Z, from positive X towards positive Y. Defaults to zero. |
@@ -78,9 +79,9 @@ scene=development/examples/keke_drift_orchard_example/content/keke_drift_orchard
 
 ## Native use
 
-Use `Object::visual` for static authored decoration. Set `VisualKind`, the resource path and local appearance on the object. `ValidateVisual` checks the kind, relative path, extension, transform and tint. The renderer resolves the actual file and decodes it on first visible use. Reimport the asset or reload its scene in the editor to refresh cached scene resources. A custom host can call `Renderer::InvalidateScene()` on the rendering thread to request the same refresh. Already recorded views keep the previous assets alive until their GPU slots become available. Staged game assets remain cached.
+Use `Object::visual` for static authored decoration. Set `VisualKind`, the imported `AssetId` and local appearance on the object. `ValidateVisual` checks the kind, relative path, extension, transform and tint. The renderer resolves the actual file and decodes it on first visible use. Reimport the asset or reload its scene in the editor to refresh cached scene resources. A custom host can call `Renderer::InvalidateScene()` on the rendering thread to request the same refresh. Already recorded views keep the previous assets alive until their GPU slots become available. Staged game assets remain cached.
 
-For a custom host, return `keke::Renderer::Requirements()` from `GetGraphicsRequirements()` and include `<keke_scene/visuals.hpp>`. After native drawing call `keke::AppendVisuals(frame, scene, scene_path.parent_path())` once for that frame. Keep a single scene asset root per frame. Native `Box` and `Sprite` submissions default to `AssetRoot::Content` relative to the application's staged content directory. Authored visuals use `AssetRoot::Scene`. The two may safely use different assets with identical filenames.
+For a custom host, return `keke::Renderer::Requirements()` from `GetGraphicsRequirements()` and link `keke_scene_assets`. Include `<keke_scene/visuals.hpp>` and `<keke_scene_assets/resolver.hpp>`. At load time set `auto paths = keke::ResolveVisualAssets(scene, root);` where `root` is the scene directory. Refresh the table whenever scene membership, order, visual references or catalogue entries change. After native drawing call `keke::AppendVisuals(frame, scene, root, nullptr, paths)` once for that frame. Keep a single scene asset root per frame. Native `Box` and `Sprite` submissions default to `AssetRoot::Content` relative to the application's staged content directory. Authored visuals use `AssetRoot::Scene`. The two may safely use different assets with identical filenames.
 
 ## Offscreen checks
 

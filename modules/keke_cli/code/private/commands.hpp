@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <keke_assets/catalogue.hpp>
 #include <keke_scene/scene.hpp>
 #include <nlohmann/json.hpp>
 
@@ -24,4 +25,5 @@ inline constexpr std::uint64_t max_ticks = 10'000'000;
 
 Json Simulate(const Scene& scene, const Json& scenario);
 Json Edit(Scene& scene, const Json& request);
+Json MigrateVisualAssets(Scene& scene, const std::vector<Asset>& assets);
 }  // namespace keke::cli
