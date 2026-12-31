@@ -53,6 +53,8 @@ execute_process(
             --plan-entry "source\t${CMAKE_CURRENT_SOURCE_DIR}/development/examples/keke_snake_example/content"
             --plan-entry "manifest\tcontent/keke_switchyard_example_copy_files.manifest"
             --plan-entry "source\t${CMAKE_CURRENT_SOURCE_DIR}/development/examples/keke_switchyard_example/content"
+            --plan-entry "manifest\tcontent/keke_twinforge_example_copy_files.manifest"
+            --plan-entry "source\t${CMAKE_CURRENT_SOURCE_DIR}/development/examples/keke_twinforge_example/content"
             --plan-entry "manifest\tcontent/klvk_compute_shader_example_copy_files.manifest"
             --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/compute_shader/content"
             --plan-entry "manifest\tcontent/klvk_copy_files.manifest"
@@ -348,6 +350,18 @@ add_subdirectory(${YAE_keke_switchyard_example_editor_SOURCES} yae_modules/devel
 
 set(YAE_keke_switchyard_example_player_SOURCES development/hosts/keke_switchyard_example_player)
 add_subdirectory(${YAE_keke_switchyard_example_player_SOURCES} yae_modules/development/hosts/keke_switchyard_example_player SYSTEM)
+
+set(YAE_keke_twinforge_example_SOURCES development/examples/keke_twinforge_example)
+add_subdirectory(${YAE_keke_twinforge_example_SOURCES} yae_modules/development/examples/keke_twinforge_example SYSTEM)
+
+set(YAE_keke_twinforge_example_cli_SOURCES development/hosts/keke_twinforge_example_cli)
+add_subdirectory(${YAE_keke_twinforge_example_cli_SOURCES} yae_modules/development/hosts/keke_twinforge_example_cli SYSTEM)
+
+set(YAE_keke_twinforge_example_editor_SOURCES development/hosts/keke_twinforge_example_editor)
+add_subdirectory(${YAE_keke_twinforge_example_editor_SOURCES} yae_modules/development/hosts/keke_twinforge_example_editor SYSTEM)
+
+set(YAE_keke_twinforge_example_player_SOURCES development/hosts/keke_twinforge_example_player)
+add_subdirectory(${YAE_keke_twinforge_example_player_SOURCES} yae_modules/development/hosts/keke_twinforge_example_player SYSTEM)
 
 set(YAE_keke_world_tests_SOURCES development/keke_world_tests)
 add_subdirectory(${YAE_keke_world_tests_SOURCES} yae_modules/development/keke_world_tests SYSTEM)
@@ -650,6 +664,18 @@ if(TARGET yae_reconcile_staging AND TARGET keke_switchyard_example_editor)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_switchyard_example_player)
     add_dependencies(keke_switchyard_example_player yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_twinforge_example)
+    add_dependencies(keke_twinforge_example yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_twinforge_example_cli)
+    add_dependencies(keke_twinforge_example_cli yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_twinforge_example_editor)
+    add_dependencies(keke_twinforge_example_editor yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_twinforge_example_player)
+    add_dependencies(keke_twinforge_example_player yae_reconcile_staging)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_world_tests)
     add_dependencies(keke_world_tests yae_reconcile_staging)

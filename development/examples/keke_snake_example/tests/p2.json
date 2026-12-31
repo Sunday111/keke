@@ -1,12 +1,12 @@
 {
     "version": 1,
     "seed": 7,
-    "ticks": 244,
+    "ticks": 276,
     "inputs": [
         {"tick": 1, "taps": ["M", "Space", "W"]}
     ],
     "checks": [
-        {"tick": 220, "outcome": "running", "score": 1},
-        {"tick": 244, "outcome": "lost", "score": 1, "message": "P2 wins"}
+        {"tick": 240, "outcome": "running", "score": 1},
+        {"tick": 276, "outcome": "lost", "score": 1, "message": "P2 wins"}
     ]
 }

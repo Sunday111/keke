@@ -19,7 +19,8 @@ Use the wheel to zoom, middle-drag to pan, right-drag to orbit in 3D, **F** to f
 
 | Target prefix | Game | Controls |
 | --- | --- | --- |
-| `keke_snake_example` | Retro grid arcade for one or two players | M mode, G grid, Space start, WASD and arrows, 1–3 palette |
+| `keke_snake_example` | Retro Snake with solo, local duel and CPU rival modes | M mode, G grid, Space start, WASD and arrows, 1–3 palette |
+| `keke_twinforge_example` | Shared falling-block board, solo or with a human or AI partner | WASD and E, arrows and Right Ctrl, P pause, R reset |
 | `keke_emberwing_example` | Fly through a moonlit mountain pass | Space or click to flap, E pause, R reset |
 | `keke_drift_orchard_example` | Gather drifting seeds in a 2D orchard | WASD to steer, Space to reverse polarity, R to replay |
 | `keke_lantern_vault_example` | Redirect light through 3D puzzle chambers | WASD to walk, drag to look, E to rotate, R to reset |
@@ -28,6 +29,8 @@ Use the wheel to zoom, middle-drag to pan, right-drag to orbit in 3D, **F** to f
 Open **Diagnostics** beside **Profiler** in the bottom dock for klvk CPU recording and Speedscope export. Drag the tab into the centre to float it. Drag its title bar to move it, or drag the tab back to a dock. **Reset layout** restores the default positions. Scripted runs omit the panel unless `show_diagnostic_window` is enabled.
 
 Run `yae run keke_snake_example_player` or `yae run keke_emberwing_example_player`. Both games support E to pause and R to reset. In a Snake duel, player one uses WASD and player two uses the arrows. See [Snake controls](development/examples/keke_snake_example/content/keke_snake_example/controls.md) and [Emberwing controls](development/examples/keke_emberwing_example/content/keke_emberwing_example/controls.md) for scoring and editable settings.
+
+Run `yae run keke_twinforge_example_player` to build rows together. In Twinforge and Snake, press **M** before starting to choose solo, local multiplayer or a computer in the second seat. Press **Space** to start. See [Twinforge controls](development/examples/keke_twinforge_example/content/keke_twinforge_example/controls.md) for drop keys and scoring.
 
 The editor loads an optional [Kiki style override](development/examples/keke_snake_example/content/keke_snake_example/editor.style.json) beside the scene. The Snake editor uses green phosphor colours. The game draws its own pixel lettering and scanlines through the [arcade drawing helpers](development/keke_example_support/code/public/keke_example_support/canvas.hpp). Change the cabinet's palette and scanlines in the Inspector to compare styles before Play.
 

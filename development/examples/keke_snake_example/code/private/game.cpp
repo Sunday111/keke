@@ -1,6 +1,6 @@
 #include <deque>
 #include <keke_example_support/canvas.hpp>
-#include <keke_example_support/settings.hpp>
+#include <keke_example_support/mode.hpp>
 #include <random>
 
 namespace keke
@@ -87,6 +87,44 @@ struct Rider
     }
 };
 
+struct AppleBurst
+{
+    static constexpr int duration = 26;
+    Cell cell{};
+    int age = duration;
+
+    void Draw(const arcade::Canvas& canvas, const Grid& grid, const Palette& palette) const
+    {
+        if (age >= duration) return;
+        const auto origin = grid.Pixel(cell);
+        const float t = static_cast<float>(age) / duration;
+        const float fade = 1.f - t;
+        for (int i = 0; i < 16; ++i)
+        {
+            float angle = static_cast<float>(i) * .39269908f + .19f;
+            V2 dir{std::cos(angle), std::sin(angle)};
+            float range = i % 2 == 0 ? 2.1f : 1.4f;
+            const auto offset = dir * (.49f + range * t * (2.f - t)) + V2{0, .8f * t * t};
+            const auto point = origin + offset * grid.pitch;
+            const auto edge = grid.Pixel({0, 0}) - V2{grid.pitch, grid.pitch} * .4f;
+            if (point.x() < edge.x() || point.x() > 1280 - edge.x() || point.y() < edge.y() ||
+                point.y() > 720 - edge.y())
+                continue;
+            auto tint = i % 3 == 0 ? palette.bright : palette.fruit;
+            tint[3] = std::min(1.f, fade * 2.f);
+            float pixel = std::ceil(6.f * fade);
+            canvas.Rect(point, {pixel, pixel}, tint);
+            if (i % 3 == 0)
+            {
+                canvas.Rect(point, {pixel * 2.4f, 2}, tint);
+                canvas.Rect(point, {2, pixel * 2.4f}, tint);
+            }
+            else if (t < .65f)
+                canvas.Rect(point - dir * 9.f, {pixel * .5f, pixel * .5f}, tint);
+        }
+    }
+};
+
 class Snake final : public Game
 {
 public:
@@ -94,7 +132,7 @@ public:
         : initial(static_cast<std::uint32_t>(seed ^ (seed >> 32))),
           theme(settings.Get<std::size_t>("palette", 1, 3) - 1),
           grid(settings.Get<std::size_t>("grid", 1, 3) - 1),
-          players(settings.Get<std::size_t>("players", 1, 2)),
+          mode(arcade::InitialMode(settings)),
           scanlines(settings.Get<bool>("scanlines", false, true)),
           interval(settings.Get<int>("step_ticks", 3, 30)),
           target(settings.Get<int>("target", 0, 1024))
@@ -112,12 +150,13 @@ public:
             Reset();
             return;
         }
+        if (!paused && burst.age < AppleBurst::duration) ++burst.age;
         if (state.outcome != Outcome::Running) return;
         if (!started)
         {
             if (input.Pressed(Key::M))
             {
-                players = 3 - players;
+                mode = arcade::Next(mode);
                 Reset();
             }
             if (input.Pressed(Key::G))
@@ -139,10 +178,11 @@ public:
             if (input.Pressed(right)) rider.Turn(east);
         };
         steer(riders[0], Key::W, Key::S, Key::A, Key::D);
-        steer(riders[players - 1], Key::Up, Key::Down, Key::Left, Key::Right);
+        if (mode != arcade::Mode::Computer) steer(riders[Count() - 1], Key::Up, Key::Down, Key::Left, Key::Right);
         if (!Countdown().empty()) return;
         if (++counter < Period()) return;
         counter = 0;
+        if (mode == arcade::Mode::Computer) riders[1].Turn(ComputerTurn());
         Move();
     }
 
@@ -151,17 +191,70 @@ public:
         if (state.outcome != Outcome::Running) return state;
         if (paused) return {Outcome::Running, state.score, "Paused"};
         if (auto digit = Countdown(); !digit.empty()) return {Outcome::Running, state.score, std::string(digit)};
-        return {Outcome::Running, state.score, started ? "Moving" : (players == 1 ? "Solo " : "Duel ") + board.Size()};
+        return {
+            Outcome::Running,
+            state.score,
+            started ? "Moving"
+                    : (Count() == 1                     ? "Solo "
+                       : mode == arcade::Mode::Computer ? "CPU "
+                                                        : "Duel ") +
+                          board.Size()};
     }
 
     void Draw(Frame& frame) const override;
 
 private:
+    std::size_t Count() const { return mode == arcade::Mode::Solo ? 1 : 2; }
+
+    Cell ComputerTurn() const
+    {
+        constexpr std::array directions{east, Cell{0, -1}, Cell{0, 1}, Cell{-1, 0}};
+        constexpr auto capacity = grids.back().columns * grids.back().rows;
+        const auto& computer = riders[1];
+        auto rival = riders[0].body.front();
+        auto choice = computer.heading;
+        int bestScore = -1000000;
+        for (auto turn : directions)
+        {
+            const Cell first{computer.body.front().x + turn.x, computer.body.front().y + turn.y};
+            if (!board.Contains(first) || (occupied[board.Index(first)] && first != computer.body.back())) continue;
+            std::array<Cell, capacity> queue;
+            std::array<int, capacity> distance{};
+            queue[0] = first;
+            distance[board.Index(first)] = 1;
+            std::size_t end = 1;
+            for (std::size_t i = 0; i < end; ++i)
+            {
+                auto current = queue[i];
+                for (auto step : directions)
+                {
+                    Cell cell{current.x + step.x, current.y + step.y};
+                    if (!board.Contains(cell)) continue;
+                    auto index = board.Index(cell);
+                    if (occupied[index] || distance[index]) continue;
+                    distance[index] = distance[board.Index(current)] + 1;
+                    queue[end++] = cell;
+                }
+            }
+            int path = distance[board.Index(apple)];
+            int score = path ? 2000 - path * 10 : 0;
+            if (end < computer.body.size()) score -= 5000;
+            if (std::abs(first.x - rival.x) + std::abs(first.y - rival.y) == 1) score -= 10000;
+            if (turn == computer.heading) ++score;
+            if (score > bestScore)
+            {
+                bestScore = score;
+                choice = turn;
+            }
+        }
+        return choice;
+    }
+
     std::string_view Countdown() const
     {
         constexpr std::uint64_t ticksPerSecond = 60;
         constexpr std::string_view digits = "321";
-        if (players != 2 || time == 0 || time > digits.size() * ticksPerSecond) return {};
+        if (Count() != 2 || time == 0 || time > digits.size() * ticksPerSecond) return {};
         return digits.substr((time - 1) / ticksPerSecond, 1);
     }
 
@@ -172,7 +265,7 @@ private:
         occupied.assign(static_cast<std::size_t>(board.columns * board.rows), false);
         apple = {board.columns / 2, board.rows / 2};
         auto offset = std::min(5, board.columns / 2 - 4);
-        for (std::size_t i = 0; i < players; ++i)
+        for (std::size_t i = 0; i < Count(); ++i)
         {
             int sign = i == 0 ? 1 : -1;
             riders[i].Start({apple.x - offset * sign, apple.y}, sign);
@@ -183,12 +276,13 @@ private:
         paused = false;
         counter = 0;
         time = 0;
+        burst = {};
         random.seed(initial);
     }
     void Move()
     {
         std::array<Cell, 2> next{};
-        for (std::size_t i = 0; i < players; ++i)
+        for (std::size_t i = 0; i < Count(); ++i)
         {
             next[i] = riders[i].Next();
             if (next[i] != apple) occupied[board.Index(riders[i].body.back())] = false;
@@ -197,20 +291,20 @@ private:
         {
             return !board.Contains(c) || occupied[board.Index(c)];
         };
-        const bool clash = players == 2 && next[0] == next[1];
+        const bool clash = Count() == 2 && next[0] == next[1];
         const bool first = clash || crashed(next[0]);
-        const bool second = clash || (players == 2 && crashed(next[1]));
+        const bool second = clash || (Count() == 2 && crashed(next[1]));
         if (first || second)
         {
             state.outcome = first && second ? Outcome::Draw : first ? Outcome::Lost : Outcome::Won;
-            if (players == 1)
+            if (Count() == 1)
                 state.message = board.Contains(next[0]) ? "Tail hit" : "Wall hit";
             else
                 state.message = first && second ? "Draw" : first ? "P2 wins" : "P1 wins";
             return;
         }
         bool ate = false;
-        for (std::size_t i = 0; i < players; ++i)
+        for (std::size_t i = 0; i < Count(); ++i)
         {
             auto& rider = riders[i];
             rider.body.push_front(next[i]);
@@ -221,22 +315,23 @@ private:
                 continue;
             }
             ate = true;
+            burst = {apple, 0};
             ++rider.score;
             ++state.score;
             best = std::max(best, rider.score);
             if (rider.score == target)
             {
                 state.outcome = i == 0 ? Outcome::Won : Outcome::Lost;
-                state.message = players == 1 ? "Target met" : i == 0 ? "P1 wins" : "P2 wins";
+                state.message = Count() == 1 ? "Target met" : i == 0 ? "P1 wins" : "P2 wins";
             }
         }
         if (!ate || state.outcome != Outcome::Running) return;
-        auto remaining = occupied.size() - riders[0].body.size() - (players == 2 ? riders[1].body.size() : 0);
+        auto remaining = occupied.size() - riders[0].body.size() - (Count() == 2 ? riders[1].body.size() : 0);
         if (!remaining)
         {
             state.outcome = Outcome::Won;
             state.message = "Board cleared";
-            if (players == 2)
+            if (Count() == 2)
             {
                 state.outcome = riders[0].score == riders[1].score  ? Outcome::Draw
                                 : riders[0].score > riders[1].score ? Outcome::Won
@@ -257,7 +352,8 @@ private:
                 }
     }
     std::uint32_t initial;
-    std::size_t theme, grid, players;
+    std::size_t theme, grid;
+    arcade::Mode mode;
     bool scanlines;
     int interval, target;
     Grid board{};
@@ -265,6 +361,7 @@ private:
     std::vector<bool> occupied;
     std::array<Rider, 2> riders;
     Cell apple{};
+    AppleBurst burst;
     Status state;
     bool started{}, paused{};
     int counter{}, best{};
@@ -273,6 +370,7 @@ private:
 
 void Snake::Draw(Frame& frame) const
 {
+    const bool cpu = mode == arcade::Mode::Computer;
     arcade::Canvas c{frame};
     auto& p = themes[theme];
     c.Rect({640, 360}, {1280, 720}, p.black);
@@ -291,12 +389,12 @@ void Snake::Draw(Frame& frame) const
         for (int j = 0; j < 15; ++j)
             c.Rect({x, 108 + 36.f * static_cast<float>(j)}, {28, 12}, j < 15 - Period() ? p.light : p.dim);
     c.Text({224, 18}, "SNAKE", 6, p.bright);
-    c.Text({518, 30}, (players == 1 ? "SCORE " : "P1 ") + std::to_string(riders[0].score), 3, p.light);
+    c.Text({518, 30}, (Count() == 1 ? "SCORE " : "P1 ") + std::to_string(riders[0].score), 3, p.light);
     c.Text(
         {780, 30},
-        players == 1 ? "BEST " + std::to_string(best) : "P2 " + std::to_string(riders[1].score),
+        Count() == 1 ? "BEST " + std::to_string(best) : (cpu ? "CPU " : "P2 ") + std::to_string(riders[1].score),
         3,
-        players == 1 ? p.bright : p.fruit);
+        Count() == 1 ? p.bright : p.fruit);
     c.Text({1056, 30}, p.name, 3, p.light);
     if (!occupied[board.Index(apple)])
     {
@@ -307,7 +405,7 @@ void Snake::Draw(Frame& frame) const
         c.Rect(a + V2{4, -11} * scale, V2{10, 5} * scale, p.bright);
         c.Rect(a + V2{-5, -1} * scale, V2{5, 5} * scale, p.bright);
     }
-    for (std::size_t i = 0; i < players; ++i)
+    for (std::size_t i = 0; i < Count(); ++i)
     {
         const auto& rider = riders[i];
         Color tint = i == 0 ? p.light : p.fruit;
@@ -332,21 +430,22 @@ void Snake::Draw(Frame& frame) const
             c.Rect(h + (forward * 5.f + side * (sign * 8.f)) * scale, V2{6, 6} * scale, p.black);
         if (time % 48 < 24) c.Rect(h + forward * (20.f * scale), V2{7, 7} * scale, p.fruit);
     }
+    burst.Draw(c, board, p);
     if (auto digit = Countdown(); !digit.empty() && !paused)
     {
         c.Rect({640, 198}, {136, 136}, p.dim);
         c.Rect({640, 198}, {128, 128}, p.black);
         c.Text({640, 149}, digit, 14, p.bright);
-        c.Text({640, 510}, "P1 WASD    P2 ARROWS", 3, p.light);
+        c.Text({640, 510}, (cpu ? "P1 WASD    CPU RIVAL" : "P1 WASD    P2 ARROWS"), 3, p.light);
     }
     else if (!started || paused || state.outcome != Outcome::Running)
     {
         const auto title = !started                         ? "PRESS SPACE"
                            : paused                         ? "PAUSED"
                            : state.outcome == Outcome::Draw ? "DRAW"
-                           : players == 2                   ? (state.outcome == Outcome::Won ? "P1 WINS" : "P2 WINS")
-                           : state.outcome == Outcome::Won  ? "YOU WIN"
-                                                            : "GAME OVER";
+                           : Count() == 2 ? (state.outcome == Outcome::Won ? "P1 WINS" : (cpu ? "CPU WINS" : "P2 WINS"))
+                           : state.outcome == Outcome::Won ? "YOU WIN"
+                                                           : "GAME OVER";
         c.Rect({640, 198}, {494, 96}, p.dim);
         c.Rect({640, 198}, {486, 88}, p.black);
         c.Text({640, 177}, title, 6, p.bright);
@@ -354,17 +453,27 @@ void Snake::Draw(Frame& frame) const
         {
             c.Text(
                 {640, 510},
-                std::string("M MODE  ") + (players == 1 ? "SOLO" : "DUEL") + "     G GRID  " + board.Size(),
+                std::string("M MODE  ") +
+                    (Count() == 1 ? "SOLO"
+                     : cpu        ? "CPU"
+                                  : "DUEL") +
+                    "     G GRID  " + board.Size(),
                 3,
                 p.bright);
-            c.Text({640, 564}, players == 1 ? "EAT THE FRUIT   AVOID THE WALLS" : "P1 WASD    P2 ARROWS", 2, p.light);
+            c.Text(
+                {640, 564},
+                Count() == 1 ? "EAT THE FRUIT   AVOID THE WALLS"
+                             : (cpu ? "P1 WASD    CPU RIVAL" : "P1 WASD    P2 ARROWS"),
+                2,
+                p.light);
         }
         else
             c.Text({640, 510}, paused ? "E TO RESUME" : "R TO RESTART", 3, p.light);
     }
     c.Text(
         {640, 670},
-        players == 1 ? "ARROWS OR WASD   E PAUSE   R RESET   1 2 3 PALETTE"
+        Count() == 1 ? "ARROWS OR WASD   E PAUSE   R RESET   1 2 3 PALETTE"
+        : cpu        ? "WASD VS CPU   E PAUSE   R RESET   1 2 3 PALETTE"
                      : "WASD VS ARROWS   E PAUSE   R RESET   1 2 3 PALETTE",
         3,
         p.light);

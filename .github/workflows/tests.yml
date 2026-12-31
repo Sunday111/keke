@@ -24,7 +24,7 @@ jobs:
           ../yae/yae configure --cloned_repositories_dir "$GITHUB_WORKSPACE/repos"
           set -- keke_world_tests keke_input_tests keke_spatial_tests keke_scene_tests \
             keke_editor_tests keke_assets_tests keke_render_tests keke_import_tests
-          for game in drift_orchard switchyard lantern_vault snake emberwing; do
+          for game in drift_orchard switchyard lantern_vault snake emberwing twinforge; do
             for host in cli editor player; do
               set -- "$@" "keke_${game}_example_${host}"
             done

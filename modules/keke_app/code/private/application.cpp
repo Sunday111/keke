@@ -137,7 +137,9 @@ void Application::Advance(V2 origin, V2 extent)
         K::Num3,
         K::Num4,
         K::M,
-        K::G};
+        K::G,
+        K::RightCtrl,
+        K::P};
     static_assert(keys.size() == static_cast<size_t>(Key::Mouse));
     auto route = [&](Key key, bool pressed, bool down)
     {

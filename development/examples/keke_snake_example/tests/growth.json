@@ -1,7 +1,7 @@
 {
     "version": 1,
     "seed": 7,
-    "ticks": 160,
+    "ticks": 240,
     "inputs": [
         {"tick": 1, "taps": ["Space"]},
         {"tick": 2, "taps": ["A"]},
@@ -10,8 +10,8 @@
     ],
     "checks": [
         {"tick": 0, "outcome": "running", "score": 0, "message": "Solo 29X15"},
-        {"tick": 39, "outcome": "running", "score": 0},
-        {"tick": 40, "outcome": "running", "score": 1},
-        {"tick": 160, "outcome": "lost", "score": 2, "message": "Wall hit"}
+        {"tick": 59, "outcome": "running", "score": 0},
+        {"tick": 60, "outcome": "running", "score": 1},
+        {"tick": 240, "outcome": "lost", "score": 2, "message": "Wall hit"}
     ]
 }

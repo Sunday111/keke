@@ -1,0 +1,23 @@
+{
+    "version": 1,
+    "seed": 7,
+    "ticks": 13,
+    "inputs": [
+        {"tick": 1, "taps": ["M"]},
+        {"tick": 2, "taps": ["M"]},
+        {"tick": 3, "taps": ["M"]},
+        {"tick": 4, "taps": ["Space", "Up"]},
+        {"tick": 5, "taps": ["P"]},
+        {"tick": 12, "taps": ["P", "W"]},
+        {"tick": 13, "taps": ["R"]}
+    ],
+    "checks": [
+        {"tick": 1, "message": "CPU PARTNER", "outcome": "running", "score": 0},
+        {"tick": 2, "message": "SOLO", "outcome": "running", "score": 0},
+        {"tick": 3, "message": "CO-OP", "outcome": "running", "score": 0},
+        {"tick": 4, "message": "Right locked", "outcome": "running", "score": 0},
+        {"tick": 11, "message": "Paused", "outcome": "running", "score": 0},
+        {"tick": 12, "message": "Lines 0", "outcome": "running", "score": 0},
+        {"tick": 13, "message": "CO-OP", "outcome": "running", "score": 0}
+    ]
+}

@@ -96,6 +96,8 @@ enum class Key
     Four,
     M,
     G,
+    RightCtrl,
+    P,
     Mouse,
     Count
 };

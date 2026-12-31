@@ -5,11 +5,11 @@
             "id": "board",
             "name": "Arcade cabinet",
             "properties": {
-                "players": 1,
+                "computer": 0, "players": 1,
                 "grid": 2,
                 "palette": 1,
                 "scanlines": 1,
-                "step_ticks": 8,
+                "step_ticks": 12,
                 "target": 1
             }
         }

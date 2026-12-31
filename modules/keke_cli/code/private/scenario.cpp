@@ -31,25 +31,9 @@ V2 Point(const Json& pair)
 
 Key ParseKey(std::string name)
 {
-    static constexpr std::array names{
-        "w",
-        "a",
-        "s",
-        "d",
-        "up",
-        "down",
-        "left",
-        "right",
-        "space",
-        "e",
-        "r",
-        "one",
-        "two",
-        "three",
-        "four",
-        "m",
-        "g",
-        "mouse"};
+    static constexpr std::array names{"w",     "a",     "s", "d",          "up",  "down", "left",
+                                      "right", "space", "e", "r",          "one", "two",  "three",
+                                      "four",  "m",     "g", "right_ctrl", "p",   "mouse"};
     static_assert(names.size() == static_cast<std::size_t>(Key::Count));
     for (auto& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     const auto found = std::ranges::find(names, name);

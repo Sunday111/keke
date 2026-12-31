@@ -1,7 +1,7 @@
 {
     "version": 1,
     "seed": 7,
-    "ticks": 282,
+    "ticks": 330,
     "inputs": [
         {"tick": 1, "taps": ["G"]},
         {"tick": 2, "taps": ["G"]},
@@ -11,7 +11,7 @@
         {"tick": 6, "taps": ["W", "Down"]},
         {"tick": 7, "taps": ["E"]},
         {"tick": 8, "taps": ["E"]},
-        {"tick": 282, "taps": ["R"]}
+        {"tick": 330, "taps": ["R"]}
     ],
     "checks": [
         {"tick": 1, "outcome": "running", "score": 0, "message": "Solo 43X23"},
@@ -21,7 +21,7 @@
         {"tick": 7, "outcome": "running", "score": 0, "message": "Paused"},
         {"tick": 65, "message": "3"},
         {"tick": 66, "message": "2"},
-        {"tick": 281, "outcome": "draw", "score": 0, "message": "Draw"},
-        {"tick": 282, "outcome": "running", "score": 0, "message": "Duel 43X23"}
+        {"tick": 329, "outcome": "draw", "score": 0, "message": "Draw"},
+        {"tick": 330, "outcome": "running", "score": 0, "message": "Duel 43X23"}
     ]
 }

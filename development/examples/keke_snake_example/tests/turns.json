@@ -1,14 +1,14 @@
 {
     "version": 1,
     "seed": 7,
-    "ticks": 24,
+    "ticks": 36,
     "inputs": [
         {"tick": 1, "taps": ["Space", "W"]},
         {"tick": 2, "taps": ["A"]},
-        {"tick": 10, "taps": ["S"]}
+        {"tick": 13, "taps": ["S"]}
     ],
     "checks": [
-        {"tick": 23, "outcome": "running", "score": 0},
-        {"tick": 24, "outcome": "lost", "score": 0, "message": "Tail hit"}
+        {"tick": 35, "outcome": "running", "score": 0},
+        {"tick": 36, "outcome": "lost", "score": 0, "message": "Tail hit"}
     ]
 }

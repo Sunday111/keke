@@ -1,7 +1,7 @@
 {
     "version": 1,
     "seed": 7,
-    "ticks": 221,
+    "ticks": 241,
     "inputs": [
         {"tick": 1, "taps": ["M"]},
         {"tick": 2, "taps": ["Space"]}
@@ -15,7 +15,7 @@
         {"tick": 122, "message": "1"},
         {"tick": 181, "message": "1"},
         {"tick": 182, "message": "Moving"},
-        {"tick": 220, "outcome": "running", "score": 0},
-        {"tick": 221, "outcome": "draw", "score": 0, "message": "Draw"}
+        {"tick": 240, "outcome": "running", "score": 0},
+        {"tick": 241, "outcome": "draw", "score": 0, "message": "Draw"}
     ]
 }

@@ -1,0 +1,6 @@
+{
+    "name": "Twinforge",
+    "objects": [
+        {"id": "forge", "name": "Foundry", "properties": {"computer": 0, "players": 2, "fall_ticks": 36, "target": 0, "foundation": 0}}
+    ]
+}
