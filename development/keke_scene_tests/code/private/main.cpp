@@ -1,9 +1,11 @@
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <keke_scene/scene.hpp>
 #include <keke_scene/schema.hpp>
+#include <map>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 
@@ -47,6 +49,7 @@ void TestSchema(const std::filesystem::path& path)
         std::uint16_t capacity = 10;
         bool reusable = true;
         std::string label = "Charge";
+        std::map<std::string, float> weights;
         V2 offset{1, 2};
         Color colour{1, 1, 0, 1};
     };
@@ -55,6 +58,7 @@ void TestSchema(const std::filesystem::path& path)
         .Field<&Charge::capacity>("max", "Capacity")
         .Field<&Charge::reusable>("reusable", "Reusable")
         .Field<&Charge::label>("label", "Name")
+        .Field<&Charge::weights>("weights", "Weights")
         .Field<&Charge::offset>("offset", "Offset", {.unit = "m"})
         .Field<&Charge::colour>("colour", "Tint")
         .Check(
@@ -212,6 +216,14 @@ void TestPrefabFields(const std::filesystem::path& path)
         Check(fields.at("max") == 12 && fields.at("left") == (index == 1 ? 7 : 3));
     }
 
+    auto mapped = merged;
+    SetObjectField(mapped.objects[1], "components.charge.weights", Json{{"ice", 2}});
+    ApplyOverride(mapped, "left/lamp/lens", "components.charge.weights");
+    Check(ComponentFields(mapped.objects[3]).at("charge").at("weights").at("ice") == 2);
+    SetObjectField(mapped.objects[1], "components.charge.weights", Json{{"sun", 3}});
+    RevertOverride(mapped, "left/lamp/lens", "components.charge.weights");
+    Check(ComponentFields(mapped.objects[1]).at("charge").at("weights").at("ice") == 2);
+
     auto partial = merged;
     SetObjectField(partial.objects[1], "components.charge.label", "Spare");
     Check(OverrideFields(partial, "left/lamp/lens").size() == 3);
@@ -263,6 +275,40 @@ void TestPrefabFields(const std::filesystem::path& path)
     promoted["prefabs"]["lamp"]["objects"][0]["properties"]["colour"] = 10;
     const auto result = SceneFromJson(promoted);
     Check(Near(result.objects[3].properties.at("colour"), 10) && Near(result.objects[3].properties.at("intensity"), 6));
+}
+
+void TestVariantFields(const std::filesystem::path& path)
+{
+    std::ofstream(path) << R"({
+        "name":"Workshop","objects":[],
+        "prefabs":{
+          "lamp":{"objects":[{"id":"lens","name":"Lens","speed":4},{"id":"tip","parent":"lens","name":"Tip","speed":4}]},
+          "light":{"objects":[{"id":"bulb","name":"Bulb"}]},
+          "room":{"objects":[{"id":"base","name":"Base"}],
+            "instances":[{"id":"lamp","parent":"base","prefab":"lamp",
+              "overrides":{"tip":{"speed":{"base":2,"value":4}}}}]},
+          "variant":{"base":"room","objects":[],
+            "instances":[{"id":"lamp","parent":"base","prefab":"light"}],
+            "overrides":{"lamp/tip":{"speed":{"base":2,"value":4}}}}
+        },
+        "instances":[{"id":"one","prefab":"variant"},{"id":"two","prefab":"room"}]
+    })";
+    auto scene = LoadScene(path);
+    const auto before = Revision(scene);
+    auto& lens = *std::ranges::find(scene.objects, "one/lamp/lens", &Object::id);
+    lens.speed = 5;
+    RevertOverride(scene, "one/lamp/lens", "speed");
+    Check(Revision(scene) == before);
+    lens.speed = 6;
+    ApplyOverride(scene, "one/lamp/lens", "speed");
+    auto doc = SceneDocument(scene);
+    auto& definitions = doc.at("prefabs");
+    Check(definitions.at("variant").at("overrides").at("lamp/lens").at("speed").at("value") == 6);
+    Check(!definitions.at("variant").at("overrides").contains("lamp/tip"));
+    Check(!definitions.at("room").at("instances").at(0).contains("overrides"));
+    definitions.at("lamp").at("objects").erase(1);
+    auto updated = SceneFromJson(doc);
+    Check(Near(std::ranges::find(updated.objects, "two/lamp/lens", &Object::id)->speed, 4));
 }
 
 void TestPrefabs(const std::filesystem::path& path)
@@ -356,6 +402,7 @@ int main()
     TestGraph();
     TestFiles(fixture.directory + "/scene.json");
     TestPrefabFields(fixture.directory + "/fields.json");
+    TestVariantFields(fixture.directory + "/variant.json");
     TestPrefabs(fixture.directory + "/nested.json");
     std::cout << "Scene tests passed\n";
 }

@@ -572,6 +572,10 @@ struct Editor::State
         }
     }
 
+    std::uint64_t override_version = 0;
+    std::string override_owner;
+    std::vector<std::string> override_fields;
+
     void Inspector(Ui& ui, bool playing)
     {
         if (selection.empty())
@@ -635,9 +639,15 @@ struct Editor::State
                         Commit();
                     });
             };
-            if (ui.Header("Local overrides", false))
+            if (ui.Header("Local overrides", false) && !pending)
             {
-                for (const auto& field : OverrideFields(scene, selection))
+                if (override_version != version || override_owner != selection)
+                {
+                    override_fields = OverrideFields(scene, selection);
+                    override_owner = selection;
+                    override_version = version;
+                }
+                for (const auto& field : override_fields)
                 {
                     ui.PushId(field);
                     ui.Text(field);

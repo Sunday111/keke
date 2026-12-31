@@ -187,12 +187,54 @@ void Test()
     d.Drag(d.At("Inspector"), d.At("Hierarchy"));
     Check(editor.extent.x() > width, "Dock layout did not collapse empty region");
 }
+
+void TestPrefabInspector()
+{
+    Driver d;
+    d.size = {1600, 1400};
+    std::ofstream(d.fixture.file) << R"({
+        "name":"Workshop","objects":[],
+        "prefabs":{"lamp":{"objects":[{"id":"lens","name":"Lens","properties":{"power":2}}]}},
+        "instances":[{"id":"left","prefab":"lamp","overrides":{"lens":{
+            "properties":{"base":{"power":2},"value":{"power":4}},"speed":{"base":2,"value":5}
+        }}},{"id":"right","prefab":"lamp"}]
+    })";
+    d.Click("Reload");
+    d.editor.Select("left/lens");
+    d.Click("Local overrides");
+    auto& scene = d.editor.draft;
+    d.Click("Name");
+    auto press = [&](kiki::Key key)
+    {
+        d.ui.Keyboard(key, true);
+        d.Draw();
+        d.ui.Keyboard(key, false);
+        d.Draw();
+    };
+    d.ui.Keyboard(kiki::Key::LeftCtrl, true);
+    press(kiki::Key::A);
+    d.ui.Keyboard(kiki::Key::LeftCtrl, false);
+    press(kiki::Key::Backspace);
+    press(kiki::Key::Enter);
+    Check(scene.objects.at(0).name == "Lens" && !d.editor.IsDirty(), "Invalid name escaped rollback");
+    d.At("Each scene object needs an id and name");
+    d.Click("Apply");
+    Check(std::abs(scene.objects.at(1).properties.at("power") - 4) < .001f, "Apply one property to sibling");
+    Check(OverrideFields(scene, "left/lens") == std::vector<std::string>{"speed"}, "Keep other fields local");
+    d.Click("Undo");
+    Check(!d.editor.IsDirty(), "Undo field promotion");
+    d.Click("Revert");
+    Check(std::abs(scene.objects.at(0).properties.at("power") - 2) < .001f, "Revert one property");
+    d.Click("Undo");
+    Check(!d.editor.IsDirty() && OverrideFields(scene, "left/lens").size() == 2, "Undo field revert");
+}
 }  // namespace
 int main()
 {
     try
     {
         Test();
+        TestPrefabInspector();
     }
     catch (const std::exception& e)
     {
