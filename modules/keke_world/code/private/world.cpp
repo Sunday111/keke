@@ -102,62 +102,14 @@ void CheckDimension(const SpatialTransform* parent, const SpatialTransform& chil
 using Frame = SpatialTransform::Frame;
 using edt::Vec3f;
 
-struct LocalPose
-{
-    Frame basis;
-    Vec3f scale;
-};
-
-LocalPose RelativePose(const Frame& parent, const Frame& child)
-{
-    const auto row_x = parent.y.Cross(parent.z);
-    const auto row_y = parent.z.Cross(parent.x);
-    const auto row_z = parent.x.Cross(parent.y);
-    const float determinant = parent.x.Dot(row_x);
-    if (!std::isfinite(determinant) ||
-        std::abs(determinant) <= 1e-7f * parent.x.Length() * parent.y.Length() * parent.z.Length())
-        throw std::invalid_argument("Cannot keep world pose under singular parent");
-    const auto inverse = [&](Vec3f value)
-    {
-        return Vec3f{row_x.Dot(value), row_y.Dot(value), row_z.Dot(value)} / determinant;
-    };
-    Frame local{inverse(child.position - parent.position), inverse(child.x), inverse(child.y), inverse(child.z)};
-    Vec3f scale{local.x.Length(), local.y.Length(), local.z.Length()};
-    if (!(scale.Min() > 0) || !std::isfinite(scale.Max()) || !std::isfinite(local.position.SquaredLength()))
-        throw std::invalid_argument("Cannot decompose degenerate local pose");
-    if (local.x.Dot(local.y.Cross(local.z)) < 0) scale.x() = -scale.x();
-    local.x /= scale.x();
-    local.y /= scale.y();
-    local.z /= scale.z();
-    if (std::max({std::abs(local.x.Dot(local.y)), std::abs(local.y.Dot(local.z)), std::abs(local.x.Dot(local.z))}) >
-        1e-5f)
-        throw std::invalid_argument("KeepWorld would require shear");
-    return {local, scale};
-}
 }  // namespace
-
-Vec3f SpatialTransform::Frame::Vector(Vec3f v) const
-{
-    return x * v.x() + y * v.y() + z * v.z();
-}
 
 const SpatialTransform::Frame& SpatialTransform::WorldFrame() const
 {
     if (dirty_)
     {
-        cache_ = local_;
-        cache_.x *= scale_.x();
-        cache_.y *= scale_.y();
-        cache_.z *= scale_.z();
-        if (auto* ancestor = NearestTransform(Owner().Parent()))
-        {
-            const auto& parent = ancestor->WorldFrame();
-            cache_ = {
-                parent.position + parent.Vector(cache_.position),
-                parent.Vector(cache_.x),
-                parent.Vector(cache_.y),
-                parent.Vector(cache_.z)};
-        }
+        cache_ = Frame::From(local_.position, local_.Axes().Scaled(scale_));
+        if (auto* ancestor = NearestTransform(Owner().Parent())) cache_ = ancestor->WorldFrame().Compose(cache_);
         dirty_ = false;
     }
     return cache_;
@@ -175,26 +127,35 @@ void GameObject::InvalidatePose()
     VisitSpatialRoots(*this, [](SpatialTransform& transform) { transform.Invalidate(); });
 }
 
+void Transform2D::SetLocalPose(Vec3f position, Quaternion rotation, Vec3f scale)
+{
+    const auto q = rotation.Normalized();
+    if (std::abs(q.xyz.x()) > 1.e-6f || std::abs(q.xyz.y()) > 1.e-6f)
+        throw std::invalid_argument("2D rotation must be about Z");
+    local_ = Frame::From({position.x(), position.y(), 0}, Basis::Planar(2.f * std::atan2(q.xyz.z(), q.w)));
+    scale_ = {scale.x(), scale.y(), 1};
+    Invalidate();
+}
+
+void Transform2D::TranslateWorld(edt::Vec2f delta)
+{
+    if (const auto* parent = NearestTransform(Owner().Parent()))
+    {
+        const auto local = parent->WorldFrame().Axes().Inverse().Vector({delta, 0});
+        delta = {local.x(), local.y()};
+    }
+    TranslateLocal(delta);
+}
+
 void Transform2D::SetLocalRotation(float radians)
 {
-    if (!std::isfinite(radians)) throw std::invalid_argument("Invalid angle");
-    const float c = std::cos(radians), s = std::sin(radians);
-    local_.x = {c, s, 0};
-    local_.y = {-s, c, 0};
+    local_ = Frame::From(local_.position, Basis::Planar(radians));
     Invalidate();
 }
 
 void Transform3D::SetLocalRotation(Quaternion rotation)
 {
-    float norm = rotation.xyz.SquaredLength() + rotation.w * rotation.w;
-    if (!(norm > 0) || !std::isfinite(norm)) throw std::invalid_argument("Invalid quaternion");
-    auto rotate = [&](Vec3f v)
-    {
-        return v + rotation.xyz.Cross(rotation.xyz.Cross(v) + rotation.w * v) * (2.f / norm);
-    };
-    local_.x = rotate(Vec3f::AxisX());
-    local_.y = rotate(Vec3f::AxisY());
-    local_.z = rotate(Vec3f::AxisZ());
+    local_ = Frame::From(local_.position, Basis::Rotation(rotation));
     Invalidate();
 }
 
@@ -328,7 +289,7 @@ void GameObject::Reparent(GameObject* parent, ReparentPolicy policy)
     parent_ = parent;
     for (auto& [pose, value] : edits)
     {
-        pose->local_ = value.basis;
+        pose->local_ = TransformFrame::From(value.basis.position, Basis::Rotation(value.Rotation()));
         pose->scale_ = value.scale;
     }
     InvalidatePose();

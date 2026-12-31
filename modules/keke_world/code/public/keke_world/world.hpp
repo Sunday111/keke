@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <edt/math/matrix.hpp>
 #include <functional>
+#include <keke_transform/transform.hpp>
 #include <memory>
 #include <ranges>
 #include <stdexcept>
@@ -283,21 +284,10 @@ private:
     bool removal_pending_{};
 };
 
-struct Quaternion
-{
-    edt::Vec3f xyz{};
-    float w{1.f};
-};
-
 class SpatialTransform : public Component
 {
 public:
-    struct Frame
-    {
-        edt::Vec3f position{};
-        edt::Vec3f x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1};
-        [[nodiscard]] edt::Vec3f Vector(edt::Vec3f v) const;
-    };
+    using Frame = TransformFrame;
     [[nodiscard]] const Frame& WorldFrame() const;
 
 protected:
@@ -314,6 +304,8 @@ private:
 class Transform2D final : public SpatialTransform
 {
 public:
+    void SetLocalPose(edt::Vec3f position, Quaternion rotation, edt::Vec3f scale);
+    void TranslateWorld(edt::Vec2f delta);
     void SetLocalPosition(edt::Vec2f p)
     {
         local_.position = {p, 0};
@@ -339,6 +331,12 @@ public:
 class Transform3D final : public SpatialTransform
 {
 public:
+    void SetLocalPose(edt::Vec3f position, Quaternion rotation, edt::Vec3f scale)
+    {
+        local_ = Frame::From(position, Basis::Rotation(rotation));
+        scale_ = scale;
+        Invalidate();
+    }
     void SetLocalPosition(edt::Vec3f p)
     {
         local_.position = p;

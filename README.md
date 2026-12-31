@@ -80,6 +80,7 @@ All engine libraries live directly under [modules](modules) in the `keke` packag
 
 | Library group | Responsibility |
 | --- | --- |
+| [Transforms](modules/keke_transform) | Shared pose composition and inverse transforms for scene authoring and runtime hierarchies |
 | [Simulation](modules/keke_world) | Game objects, typed components, game contracts, optional spatial queries and OBJ import |
 | [Authoring](modules/keke_scene) | Scenes, prefab resolution, asset checks, CPU image decoding through klvk_image and CLI tools |
 | [Graphics and UI](modules/keke_app) | keke_klvk renderer, keke_app host and keke_editor panels |

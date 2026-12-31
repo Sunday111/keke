@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <edt/math/math.hpp>
 #include <filesystem>
+#include <keke_transform/transform.hpp>
 #include <map>
 #include <memory>
 #include <optional>
@@ -69,6 +70,13 @@ struct Object
     std::map<std::string, float> properties;
     std::map<std::string, SerializedComponent> components{};
     std::optional<Visual> visual{};
+    Quaternion rotation{};
+    V3 scale{1, 1, 1};
+
+    [[nodiscard]] TransformFrame LocalFrame() const
+    {
+        return TransformFrame::From(position, Basis::Rotation(rotation).Scaled(scale));
+    }
 };
 struct SceneSource;
 struct Scene
@@ -134,6 +142,9 @@ struct Box
     float yaw = 0;
     std::filesystem::path texture{}, mesh{};
     AssetRoot asset_root = AssetRoot::Content;
+    Basis axes{};
+
+    [[nodiscard]] Basis Model() const { return axes.Compose(Basis::Planar(yaw)).Scaled(size); }
 };
 struct Sprite
 {
@@ -142,6 +153,11 @@ struct Sprite
     float angle = 0;
     std::filesystem::path texture{};
     AssetRoot asset_root = AssetRoot::Content;
+    V2 axis_x{1, 0}, axis_y{0, 1};
+    [[nodiscard]] Basis Model() const
+    {
+        return Basis{{axis_x, 0}, {axis_y, 0}, {0, 0, 1}}.Compose(Basis::Planar(angle)).Scaled({size, 1});
+    }
 };
 struct Label
 {

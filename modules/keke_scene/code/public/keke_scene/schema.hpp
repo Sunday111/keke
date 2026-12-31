@@ -43,6 +43,8 @@ std::string Type()
         return "vec2";
     else if constexpr (std::same_as<T, V3>)
         return "vec3";
+    else if constexpr (std::same_as<T, Quaternion>)
+        return "quaternion";
     else if constexpr (std::same_as<T, Color>)
         return "vec4";
     else if constexpr (std::same_as<T, std::map<std::string, float>>)
@@ -62,6 +64,11 @@ T Read(const Json& value)
 {
     if constexpr (std::same_as<T, bool> || std::same_as<T, std::string>)
         return value.get<T>();
+    else if constexpr (std::same_as<T, Quaternion>)
+    {
+        const auto q = Read<edt::Vec4f>(value);
+        return Quaternion{{q.x(), q.y(), q.z()}, q.w()}.Normalized();
+    }
     else if constexpr (std::integral<T>)
     {
         if (value.is_number_unsigned() && std::in_range<T>(value.get<std::uint64_t>())) return value.get<T>();
@@ -100,7 +107,12 @@ T Read(const Json& value)
 template <typename T>
 Json Encode(const T& value)
 {
-    if constexpr (std::same_as<T, V2>)
+    if constexpr (std::same_as<T, Quaternion>)
+    {
+        const auto q = value.Normalized();
+        return {q.xyz.x(), q.xyz.y(), q.xyz.z(), q.w};
+    }
+    else if constexpr (std::same_as<T, V2>)
         return {value.x(), value.y()};
     else if constexpr (std::same_as<T, V3>)
         return {value.x(), value.y(), value.z()};

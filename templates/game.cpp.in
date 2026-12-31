@@ -2,6 +2,7 @@
 #include <cmath>
 #include <keke_game/game.hpp>
 #include <keke_scene/schema.hpp>
+#include <keke_scene/visuals.hpp>
 #include <keke_world/world.hpp>
 #include <stdexcept>
 #include <string_view>
@@ -67,7 +68,7 @@ public:
         {
             auto& object = world_.CreateObject(source.name);
             objects.emplace(source.id, &object);
-            object.AddComponent<@TRANSFORM@>().SetLocalPosition(@POSITION@);
+            object.AddComponent<@TRANSFORM@>().SetLocalPose(source.position, source.rotation, source.scale);
             object.SetEnabled(source.enabled);
             if (source.id == "player") movement_ = &object.AddComponent<Movement>(source.speed);
             if (source.id == "goal") goal_ = &object;
@@ -103,7 +104,7 @@ public:
         const auto draw = [&](const GameObject& object, Color color)
         {
             if (!object.IsActive()) return;
-            const auto point = Position(object);
+            const auto& pose = object.GetComponent<@TRANSFORM@>().WorldFrame();
             const auto* spinner = object.FindComponent<Spinner>();
             const float angle = spinner ? spinner->angle : 0.f;
 @DRAW@

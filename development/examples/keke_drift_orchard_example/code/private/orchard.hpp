@@ -82,7 +82,7 @@ struct Pilot final : Component
     {
         auto& pose = Owner().GetComponent<Transform2D>();
         const auto position = pose.WorldPosition();
-        pose.TranslateLocal(ClampPosition(position + direction * (speed * step.Seconds())) - position);
+        pose.TranslateWorld(ClampPosition(position + direction * (speed * step.Seconds())) - position);
     }
 };
 
@@ -101,7 +101,7 @@ struct Seed final : Component
         const auto origin = pose.WorldPosition();
         velocity += (field.Acceleration(basket - origin, polarity) + (anchor - origin) * 0.6f + drift) * dt;
         velocity *= 0.98f;
-        pose.TranslateLocal(ClampPosition(origin + velocity * dt) - origin);
+        pose.TranslateWorld(ClampPosition(origin + velocity * dt) - origin);
     }
 };
 

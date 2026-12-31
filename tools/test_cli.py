@@ -97,6 +97,12 @@ def transactions(bin_dir, temp):
         call("scenario", "run", request, status=3)
     call("simulate", "--ticks", "-1", status=2)
     call("scenario", "run", temp / "missing.json", status=6)
+    invalid = json.loads(before)
+    invalid["objects"].append({"id": "group", "parent": "orchard", "name": "Group", "scale": [0, 1, 1]})
+    next(item for item in invalid["objects"] if item["id"] == "player")["parent"] = "group"
+    scene.write_text(json.dumps(invalid))
+    if "invertible parent" not in str(call("validate", status=3)["diagnostics"]):
+        raise AssertionError("Singular player ancestry passed validation")
     print("Transaction and diagnostic checks passed")
 
 

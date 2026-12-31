@@ -1,6 +1,7 @@
 #pragma once
 #include <keke_game/fixed_input.hpp>
 #include <keke_klvk/renderer.hpp>
+#include <keke_scene/visuals.hpp>
 #include <klvk/application.hpp>
 #include <klvk/events/event_manager.hpp>
 namespace keke
@@ -27,7 +28,7 @@ protected:
     std::uint64_t seed_ = 7;
     Frame frame_;
     Frame extras_;
-    std::vector<std::string> sprite_owners_, mesh_owners_;
+    VisualOwners owners_;
     void InvalidateScene() { renderer_->InvalidateScene(); }
     std::filesystem::path asset_root_;
     void Extract(const Game& game);

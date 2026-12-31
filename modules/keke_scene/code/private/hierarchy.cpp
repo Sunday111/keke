@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <keke_scene/scene.hpp>
 #include <unordered_map>
@@ -42,11 +43,19 @@ bool ValidName(std::string_view value)
 }
 }  // namespace
 
+TransformFrame WorldFrame(const Scene& scene, const Object& object)
+{
+    std::array<const Object*, max_depth> chain;
+    std::size_t count = 0;
+    Ancestors(scene, object, [&](const Object& ancestor) { chain[count++] = &ancestor; });
+    TransformFrame result;
+    while (count) result = result.Compose(chain[--count]->LocalFrame());
+    return result;
+}
+
 V3 WorldPosition(const Scene& scene, const Object& object)
 {
-    V3 position{};
-    Ancestors(scene, object, [&](const Object& ancestor) { position += ancestor.position; });
-    return position;
+    return WorldFrame(scene, object).position;
 }
 
 bool Active(const Scene& scene, const Object& object)
@@ -60,73 +69,75 @@ void Validate(const Scene& scene)
 {
     if (!ValidName(scene.name)) throw std::invalid_argument("A scene needs a name");
     scene_file::ValidateLinks(scene);
-    if (scene.objects.size() > 100000) throw std::invalid_argument("Too many scene objects");
-    std::unordered_map<std::string_view, const Object*> by_id;
-    by_id.reserve(scene.objects.size());
     for (const auto& object : scene.objects)
     {
-        if (!ValidName(object.id) || !ValidName(object.name))
-            throw std::invalid_argument("Each scene object needs an id and name");
-        if (!by_id.emplace(object.id, &object).second) throw std::invalid_argument("Duplicate object id " + object.id);
-        if (!Finite(object.position) || !std::isfinite(object.speed))
-            throw std::invalid_argument("Non-finite position or speed on " + object.id);
+        if (!ValidName(object.name)) throw std::invalid_argument("Each scene object needs an id and name");
+        if (!std::isfinite(object.speed)) throw std::invalid_argument("Non-finite speed on " + object.id);
         for (const auto& [name, value] : object.properties)
             if (!ValidName(name) || !std::isfinite(value))
                 throw std::invalid_argument("Invalid property " + name + " on " + object.id);
     }
+    (void)ResolveHierarchy(scene);
+}
 
-    struct Node
+std::vector<ResolvedObject> ResolveHierarchy(const Scene& scene)
+{
+    if (scene.objects.size() > 100000) throw std::invalid_argument("Too many scene objects");
+    std::unordered_map<std::string_view, std::size_t> by_id;
+    by_id.reserve(scene.objects.size());
+    for (std::size_t index = 0; index < scene.objects.size(); ++index)
     {
-        const Object* object;
-        std::size_t depth;
-        V3 position;
-        bool visiting;
-    };
-    std::unordered_map<const Object*, Node> states;
-    states.reserve(scene.objects.size());
-    std::vector<Node*> stack;
-    for (const auto& object : scene.objects)
-    {
-        const auto* current = &object;
-        while (current)
-        {
-            auto& node = states[current];
-            if (node.visiting) throw std::invalid_argument("Parent cycle at " + current->id);
-            if (node.depth) break;
-            node.object = current;
-            node.visiting = true;
-            stack.push_back(&node);
-            if (stack.size() > max_depth) throw std::invalid_argument("Hierarchy too deep at " + object.id);
-            if (current->parent.empty())
-                current = nullptr;
-            else
-            {
-                const auto found = by_id.find(current->parent);
-                if (found == by_id.end())
-                    throw std::invalid_argument("Missing parent " + current->parent + " of " + current->id);
-                current = found->second;
-            }
-        }
+        const auto& object = scene.objects[index];
+        if (!ValidName(object.id)) throw std::invalid_argument("Each scene object needs an id and name");
+        if (!by_id.emplace(object.id, index).second) throw std::invalid_argument("Duplicate object id " + object.id);
+    }
 
-        V3 position{};
+    std::vector<ResolvedObject> result(scene.objects.size());
+    std::vector<std::size_t> depths(scene.objects.size());
+    std::vector<std::size_t> stack;
+    constexpr auto visiting = max_depth + 1;
+    for (std::size_t index = 0; index < scene.objects.size(); ++index)
+    {
+        if (depths[index]) continue;
+        auto current = index;
+        ResolvedObject parent{{}, true};
         std::size_t depth = 0;
-        if (current)
+        while (true)
         {
-            position = states.at(current).position;
-            depth = states.at(current).depth;
+            const auto& item = scene.objects[current];
+            if (depths[current] == visiting) throw std::invalid_argument("Parent cycle at " + item.id);
+            if (depths[current])
+            {
+                parent = result[current];
+                depth = depths[current];
+                break;
+            }
+            depths[current] = visiting;
+            stack.push_back(current);
+            if (stack.size() > max_depth) throw std::invalid_argument("Hierarchy too deep at " + item.id);
+            if (item.parent.empty()) break;
+            const auto found = by_id.find(item.parent);
+            if (found == by_id.end()) throw std::invalid_argument("Missing parent " + item.parent + " of " + item.id);
+            current = found->second;
         }
         while (!stack.empty())
         {
-            auto& node = *stack.back();
+            const auto child = stack.back();
             stack.pop_back();
-            position += node.object->position;
-            if (!Finite(position)) throw std::invalid_argument("World position overflow at " + node.object->id);
-            if (++depth > max_depth) throw std::invalid_argument("Hierarchy too deep at " + node.object->id);
-            node.position = position;
-            node.depth = depth;
-            node.visiting = false;
+            const auto& item = scene.objects[child];
+            if (++depth > max_depth) throw std::invalid_argument("Hierarchy too deep at " + item.id);
+            auto frame = parent.frame.Compose(item.LocalFrame());
+            if (!Finite(frame.position) || !Finite(frame.x) || !Finite(frame.y) || !Finite(frame.z))
+                throw std::invalid_argument("World transform overflow at " + item.id);
+            if (item.visual && item.visual->kind == VisualKind::Sprite &&
+                (std::abs(frame.x.z()) > 1.e-5f || std::abs(frame.y.z()) > 1.e-5f))
+                throw std::invalid_argument("Sprite requires a planar transform at " + item.id);
+            result[child] = {frame, parent.active && item.enabled};
+            parent = result[child];
+            depths[child] = depth;
         }
     }
+    return result;
 }
 
 void Reparent(Scene& scene, std::string_view object_id, std::string_view new_parent, bool keep_world)
@@ -134,10 +145,13 @@ void Reparent(Scene& scene, std::string_view object_id, std::string_view new_par
     auto candidate = scene;
     const auto it = std::ranges::find(candidate.objects, object_id, &Object::id);
     if (it == candidate.objects.end()) throw std::invalid_argument("Unknown object " + std::string(object_id));
-    if (keep_world)
+    if (keep_world && new_parent != it->parent)
     {
-        const auto target = new_parent.empty() ? V3{} : WorldPosition(scene, Find(scene, new_parent));
-        it->position = WorldPosition(scene, *it) - target;
+        const auto target = new_parent.empty() ? TransformFrame{} : WorldFrame(scene, Find(scene, new_parent));
+        const auto local = RelativePose(target, WorldFrame(scene, *it));
+        it->position = local.basis.position;
+        it->rotation = local.Rotation();
+        it->scale = local.scale;
     }
     it->parent = new_parent;
     Validate(candidate);

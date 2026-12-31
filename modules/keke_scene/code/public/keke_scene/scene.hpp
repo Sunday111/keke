@@ -21,6 +21,13 @@ std::string Revision(const Scene& scene);
 
 nlohmann::json SceneJson(const Scene& scene);
 Scene SceneFromJson(const nlohmann::json& json);
+struct ResolvedObject
+{
+    TransformFrame frame;
+    bool active;
+};
+std::vector<ResolvedObject> ResolveHierarchy(const Scene& scene);
+TransformFrame WorldFrame(const Scene& scene, const Object& object);
 V3 WorldPosition(const Scene& scene, const Object& object);
 bool Active(const Scene& scene, const Object& object);
 void Reparent(Scene& scene, std::string_view object_id, std::string_view new_parent, bool keep_world = true);

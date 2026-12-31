@@ -2,7 +2,8 @@
     "ModuleType": "Library",
     "Dependencies": {
         "Public": [
-            "edt"
+            "edt",
+            "keke_transform"
         ],
         "Private": []
     }

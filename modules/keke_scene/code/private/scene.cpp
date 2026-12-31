@@ -40,6 +40,8 @@ const ComponentSchema<Object>& ObjectDescriptor()
             .Field<&Object::name>("name", "Name", {.required = true})
             .Field<&Object::parent>("parent", "Parent", {.editable = false})
             .Field<&Object::position>("position", "Position", {.unit = "m"})
+            .Field<&Object::rotation>("rotation", "Rotation")
+            .Field<&Object::scale>("scale", "Scale")
             .Field<&Object::speed>("speed", "Speed", {.unit = "m/s"})
             .Field<&Object::enabled>("enabled", "Enabled")
             .Field<&Object::properties>("properties", "Properties", {.editable = false})
@@ -215,7 +217,9 @@ void MergeOverride(Json& inherited, const Json& base, const Json& local, const s
 
 void ApplyOverrides(Json& record, Json& edits)
 {
-    CheckKeys(edits, {"name", "position", "enabled", "speed", "properties", "components", "visual"});
+    CheckKeys(
+        edits,
+        {"name", "position", "rotation", "scale", "enabled", "speed", "properties", "components", "visual"});
     for (auto it = edits.begin(); it != edits.end();)
     {
         const auto& field = it.key();
@@ -754,7 +758,7 @@ Json ObjectSchema()
 {
     auto result = ObjectDescriptor().Describe();
     auto& fields = result.at("fields");
-    fields.at("position")["space"] = "local";
+    for (const auto* key : {"position", "rotation", "scale"}) fields.at(key)["space"] = "local";
     fields["visual"] = {{"type", "visual"}, {"editable", true}, {"kinds", {"sprite", "mesh"}}, {"default", nullptr}};
     fields.at("parent")["type"] = "object_id";
     fields.at("parent")["operation"] = "reparent";

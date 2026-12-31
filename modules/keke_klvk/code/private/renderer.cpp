@@ -26,8 +26,7 @@ static_assert(sizeof(MatrixRows) == 64);
 struct Instance
 {
     V3 center;
-    V3 size;
-    V2 rotation;
+    V3 x, y, z;
     Color color;
 };
 
@@ -48,12 +47,15 @@ struct Frustum
         for (auto& plane : planes) plane /= V3{plane.x(), plane.y(), plane.z()}.Length();
     }
 
-    [[nodiscard]] bool Visible(const Geometry& mesh, const Box& box) const
+    [[nodiscard]] bool Visible(const Geometry& mesh, const Box& box, const Basis& axes) const
     {
-        const float radius = (mesh.bounds * box.size).Length();
+        const auto x = edt::Vec4f{axes.x * mesh.bounds.x(), 0};
+        const auto y = edt::Vec4f{axes.y * mesh.bounds.y(), 0};
+        const auto z = edt::Vec4f{axes.z * mesh.bounds.z(), 0};
         const edt::Vec4f center{box.center, 1.f};
         for (const auto& plane : planes)
-            if (plane.Dot(center) < -radius) return false;
+            if (plane.Dot(center) + std::abs(plane.Dot(x)) + std::abs(plane.Dot(y)) + std::abs(plane.Dot(z)) < 0)
+                return false;
         return true;
     }
 };
@@ -107,9 +109,10 @@ rhi::Pipeline MakePipeline(rhi::Graphics& device, const Path& shaders, rhi::Dept
              {1, 0, rhi::VertexFormat::Float3, offsetof(ObjVertex, normal)},
              {2, 0, rhi::VertexFormat::Float2, offsetof(ObjVertex, uv)},
              {3, 1, rhi::VertexFormat::Float3, offsetof(Instance, center)},
-             {4, 1, rhi::VertexFormat::Float3, offsetof(Instance, size)},
-             {5, 1, rhi::VertexFormat::Float2, offsetof(Instance, rotation)},
-             {6, 1, rhi::VertexFormat::Float4, offsetof(Instance, color)}},
+             {4, 1, rhi::VertexFormat::Float3, offsetof(Instance, x)},
+             {5, 1, rhi::VertexFormat::Float3, offsetof(Instance, y)},
+             {6, 1, rhi::VertexFormat::Float3, offsetof(Instance, z)},
+             {7, 1, rhi::VertexFormat::Float4, offsetof(Instance, color)}},
         .textures = 1,
         .constant_bytes = sizeof(MatrixRows),
         .depth = depth,
@@ -219,13 +222,13 @@ struct Renderer::Impl
         }
     }
 
-    void Add(const Geometry& mesh, const rhi::Texture& texture, V3 center, V3 size, float yaw, Color color)
+    void Add(const Geometry& mesh, const rhi::Texture& texture, V3 center, const Basis& axes, Color color)
     {
         if (batches.empty() || batches.back().geometry != &mesh || batches.back().texture != &texture)
         {
             batches.push_back({&mesh, &texture, static_cast<u32>(instances.size()), 0});
         }
-        instances.push_back({center, size, {std::cos(yaw), std::sin(yaw)}, color});
+        instances.push_back({center, axes.x, axes.y, axes.z, color});
         ++batches.back().count;
     }
 
@@ -286,19 +289,15 @@ struct Renderer::Impl
         {
             auto& resources = resourcesFor(box.asset_root);
             const Geometry& mesh = Mesh(resources, box.mesh);
-            if (frustum.Visible(mesh, box))
-                Add(mesh, Texture(resources, box.texture), box.center, box.size, box.yaw, box.color);
+            const auto axes = box.Model();
+            if (frustum.Visible(mesh, box, axes))
+                Add(mesh, Texture(resources, box.texture), box.center, axes, box.color);
         }
         const auto solids = batches.size();
         for (const Sprite& sprite : frame.sprites)
         {
             auto& resources = resourcesFor(sprite.asset_root);
-            Add(quad,
-                Texture(resources, sprite.texture),
-                V3{sprite.center, 0.f},
-                V3{sprite.size, 1.f},
-                sprite.angle,
-                sprite.color);
+            Add(quad, Texture(resources, sprite.texture), V3{sprite.center, 0.f}, sprite.Model(), sprite.color);
         }
         if (instances.empty()) return;
         const auto& buffer = uploads[slot].Write(device, next_view, instances);
