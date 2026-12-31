@@ -5,6 +5,7 @@
 #include <keke_app/host.hpp>
 #include <keke_scene/scene.hpp>
 #include <keke_scene/visuals.hpp>
+#include <keke_scene_assets/resolver.hpp>
 #include <klvk/events/event_listener.hpp>
 #include <klvk/events/window_events.hpp>
 #include <klvk/platform/os/os.hpp>
@@ -98,7 +99,7 @@ void Application::Start(const Scene& scene)
     Validate(scene);
     extras_ = {};
     owners_ = {};
-    AppendVisuals(extras_, scene, asset_root_, &owners_);
+    AppendVisuals(extras_, scene, asset_root_, &owners_, ResolveVisualAssets(scene, asset_root_));
     game_ = CreateGame(scene, seed_);
     ticks_ = {};
     cursor_ready_ = false;

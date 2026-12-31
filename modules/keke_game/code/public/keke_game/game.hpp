@@ -24,6 +24,21 @@ enum class VisualKind
     Mesh
 };
 
+struct AssetId
+{
+    std::string value;
+    bool operator==(const AssetId&) const = default;
+};
+
+inline void ValidateAssetId(std::string_view id)
+{
+    constexpr std::string_view nil = "00000000-0000-0000-0000-000000000000";
+    if (id.size() != nil.size() || id == nil) throw std::invalid_argument("Invalid asset ID");
+    for (std::size_t i = 0; i < id.size(); ++i)
+        if (nil[i] == '-' ? id[i] != '-' : !std::string_view("0123456789abcdef").contains(id[i]))
+            throw std::invalid_argument("Invalid asset ID");
+}
+
 struct Visual
 {
     VisualKind kind = VisualKind::Sprite;
@@ -31,6 +46,7 @@ struct Visual
     V3 scale{1, 1, 1};
     float rotation = 0;
     Color tint{1, 1, 1, 1};
+    std::optional<AssetId> asset_id{};
 };
 
 inline void ValidateVisual(const Visual& visual)
@@ -45,6 +61,12 @@ inline void ValidateVisual(const Visual& visual)
         if (!(visual.tint[i] >= 0.f && visual.tint[i] <= 1.f))
             throw std::invalid_argument("Visual tint must contain values from zero to one");
     const auto& path = visual.asset;
+    if (visual.asset_id)
+    {
+        if (!path.empty()) throw std::invalid_argument("A visual cannot specify both asset and asset_id");
+        ValidateAssetId(visual.asset_id->value);
+        return;
+    }
     if (path.empty()) return;
     if (path.is_absolute() || path.string().contains('\0') || path.string().contains('\\'))
         throw std::invalid_argument("Expected a relative visual asset path");

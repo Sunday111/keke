@@ -5,6 +5,6 @@
             "keke_klvk",
             "keke_scene"
         ],
-        "Private": []
+        "Private": ["keke_scene_assets"]
     }
 }

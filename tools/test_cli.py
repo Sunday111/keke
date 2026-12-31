@@ -185,6 +185,130 @@ def assets(bin_dir, temp):
     print("Asset workflow passed")
 
 
+def migrate_assets(bin_dir, temp):
+    cli = bin_dir / "keke_lantern_vault_example_cli"
+    source = EXAMPLES / "keke_lantern_vault_example/content/keke_lantern_vault_example"
+    content = temp / "migration" / "content" / source.name
+    content.mkdir(parents=True)
+    scene = content / "scene.json"
+    shutil.copyfile(source / "arch.obj", content / "arch.obj")
+    for name, rgb in (("amber.ppm", b"ABC"), ("blue.ppm", b"XYZ")):
+        (content / name).write_bytes(b"P6\n1 1\n255\n" + rgb)
+
+    def call(*args, status=0):
+        return run(cli, *args, "--project", scene, status=status)
+
+    def import_asset(path):
+        revision = call("asset", "list")["revision"]
+        return call("asset", "import", path, "--expect-revision", revision)["data"]["id"]
+
+    doc = json.loads((source / "scene.json").read_text())
+    player = next(obj for obj in doc["objects"] if obj["id"] == "player")
+    player["visual"] = {"kind": "mesh", "asset": "arch.obj"}
+    amber = {"kind": "sprite", "asset": "amber.ppm"}
+    blue = {"kind": "sprite", "asset": "blue.ppm", "rotation": 1}
+    prefabs = doc["prefabs"]
+    prefabs["Lens"]["objects"][0]["visual"] = amber
+    prefabs["Lantern"]["instances"][0]["overrides"] = {"glass": {"visual": {"base": amber, "value": blue}}}
+    prefabs["Autumn"] = {"base": "Lantern", "objects": [], "overrides": {
+        "lens/glass": {"visual": {"base": blue, "value": amber}}}}
+    instances = {instance["id"]: instance for instance in doc["instances"]}
+    instances["sun"]["prefab"] = "Autumn"
+    instances["ice"]["overrides"]["lens/glass"]["visual"] = {"base": blue, "value": amber}
+    scene.write_text(json.dumps(doc))
+    migrate = ("scene", "migrate-assets")
+    call(*migrate, "--dry-run", status=3)
+    mesh = import_asset("arch.obj")
+    first = import_asset("amber.ppm")
+    second = import_asset("blue.ppm")
+    # The existing ID and path become identical after migration. Drop that override.
+    same_blue = {"kind": "sprite", "asset_id": second, "rotation": 1}
+    instances["fire"]["overrides"] = {"lens/glass": {"visual": {"base": blue, "value": same_blue}}}
+    scene.write_text(json.dumps(doc))
+    original = scene.read_bytes()
+    call("validate")
+    preview = call(*migrate, "--dry-run")
+    if not preview["data"]["diff"] or scene.read_bytes() != original:
+        raise AssertionError("Expected a non-mutating migration preview")
+    save = (*migrate, "--expect-revision", preview["revision"])
+    call(*save, status=2)
+    commit = (*save, "--expect-asset-revision", preview["asset_revision"])
+    mesh_path = content / "arch.obj"
+    old_mesh = mesh_path.read_bytes()
+    mesh_path.write_bytes(old_mesh + b"\n# modified\n")
+    call(*commit, status=4)
+    call(*migrate, "--dry-run", status=3)
+    mesh_path.write_bytes(old_mesh)
+    if scene.read_bytes() != original:
+        raise AssertionError("Rejected migration modified the scene")
+    migrated = call(*commit)
+    if migrated["data"]["diff"] != preview["data"]["diff"]:
+        raise AssertionError("Migration did not match the preview")
+    call(*commit, status=4)
+    if call(*migrate, "--dry-run")["data"]["diff"]:
+        raise AssertionError("Migration was not idempotent")
+    saved = scene.read_bytes()
+    if any(name in saved for name in (b"amber.ppm", b"blue.ppm", b"arch.obj")):
+        raise AssertionError("Unconverted asset in scene, definition or override")
+    if any("overrides" in item for item in json.loads(saved)["instances"] if item["id"] != "ice"):
+        raise AssertionError("Migration introduced redundant overrides")
+    objects = {obj["id"]: obj["visual"] for obj in call("scene", "inspect")["data"]["objects"]}
+    for key, identity, rotation in (("sun", first, 0), ("ice", first, 0), ("river", second, 1), ("fire", second, 1)):
+        visual = objects[f"{key}/lens/glass"]
+        if visual["asset_id"] != identity or visual["rotation"] != rotation:
+            raise AssertionError((key, visual))
+    reverse = call("asset", "dependencies", first, "--reverse")
+    if reverse["data"] != [] or sorted(reverse["scene_users"]) != ["ice/lens/glass", "sun/lens/glass"]:
+        raise AssertionError(reverse)
+    call("asset", "move", mesh, "models/tower.obj", "--expect-revision", preview["asset_revision"])
+    call("validate")
+    if scene.read_bytes() != saved or objects["player"]["asset_id"] != mesh:
+        raise AssertionError("Move rewrote the scene or failed to preserve the mesh ID")
+    tower = content / "models/tower.obj"
+    tower.write_bytes(old_mesh + b"\n# changed\n")
+    call("validate", status=3)
+    call("simulate", "--ticks", "1", status=3)
+    if import_asset("models/tower.obj") != mesh:
+        raise AssertionError("Reimport changed the ID")
+    call("validate")
+    packaged = temp / "relocated" / "content" / source.name
+    shutil.copytree(content, packaged)
+    run(cli, "validate", "--project", packaged / "scene.json")
+    run(cli, "asset", "validate", "--project", packaged / "scene.json")
+    request = temp / "wrong-kind.json"
+    for invalid in (second, "11111111-1111-4111-8111-111111111111"):
+        op = {"op": "set_field", "object": "player", "field": "visual.asset_id", "value": invalid}
+        request.write_text(json.dumps({"version": 1, "operations": [op]}))
+        call("scene", "apply", request, "--expect-revision", migrated["revision"], status=3)
+    if scene.read_bytes() != saved:
+        raise AssertionError("Failed validation changed the scene")
+    # A nested scene shares the project lock but resolves visual paths within its directory.
+    nested = content / "levels"
+    nested.mkdir()
+    subscene = nested / "chamber.json"
+    del instances["fire"]["overrides"]
+    subscene.write_text(json.dumps(doc))
+    for name in ("amber.ppm", "blue.ppm"):
+        shutil.copyfile(content / name, nested / name)
+    shutil.copyfile(tower, nested / "arch.obj")
+    scene = subscene
+    local_mesh = import_asset("arch.obj")
+    import_asset("amber.ppm")
+    import_asset("blue.ppm")
+    preview = call(*migrate, "--dry-run")
+    scene = content / "scene.json"
+    move_out = ("asset", "move", local_mesh, "outside.obj", "--expect-revision", preview["asset_revision"])
+    call(*move_out, status=3)
+    scene = subscene
+    call(*migrate, "--expect-revision", preview["revision"], "--expect-asset-revision", preview["asset_revision"])
+    scene = content / "scene.json"
+    call(*move_out, status=3)
+    call("asset", "move", local_mesh, "levels/moved.obj", "--expect-revision", preview["asset_revision"])
+    scene = subscene
+    call("validate")
+    print("Asset migration, move and relocation passed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path, default=ROOT / "build/bin", help="Built CLI directory")
@@ -194,6 +318,7 @@ def main():
         transactions(bin_dir, Path(folder))
         prefabs(bin_dir, Path(folder))
         assets(bin_dir, Path(folder))
+        migrate_assets(bin_dir, Path(folder))
 
 
 if __name__ == "__main__":

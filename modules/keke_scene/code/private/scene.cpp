@@ -2,6 +2,7 @@
 #include <cmath>
 #include <keke_scene/scene.hpp>
 #include <keke_scene/schema.hpp>
+#include <keke_storage/json.hpp>
 #include <nlohmann/json.hpp>
 #include <span>
 #include <unordered_set>
@@ -91,7 +92,7 @@ Json Update(const std::string& type, const Json& record, const Json& changes = J
 
 Visual DecodeVisual(const Json& value)
 {
-    CheckKeys(value, {"kind", "asset", "scale", "rotation", "tint"});
+    CheckKeys(value, {"kind", "asset", "asset_id", "scale", "rotation", "tint"});
     Visual visual;
     const auto kind = value.at("kind").get<std::string>();
     if (kind == "sprite")
@@ -100,7 +101,14 @@ Visual DecodeVisual(const Json& value)
         visual.kind = VisualKind::Mesh;
     else
         throw std::invalid_argument("Expected sprite or mesh");
-    visual.asset = value.value("asset", std::string{});
+    if (value.contains("asset_id"))
+    {
+        if (value.contains("asset")) throw std::invalid_argument("A visual cannot specify both asset and asset_id");
+        if (!value.at("asset_id").is_string()) throw std::invalid_argument("Expected a visual asset_id string");
+        visual.asset_id = AssetId{value.at("asset_id").get<std::string>()};
+    }
+    else
+        visual.asset = value.value("asset", std::string{});
     if (value.contains("scale")) visual.scale = schema_detail::Read<V3>(value.at("scale"));
     if (value.contains("rotation")) visual.rotation = schema_detail::Read<float>(value.at("rotation"));
     if (value.contains("tint")) visual.tint = schema_detail::Read<Color>(value.at("tint"));
@@ -110,12 +118,16 @@ Visual DecodeVisual(const Json& value)
 
 Json EncodeVisual(const Visual& visual)
 {
-    return {
+    Json result = {
         {"kind", visual.kind == VisualKind::Sprite ? "sprite" : "mesh"},
-        {"asset", visual.asset.generic_string()},
         {"scale", schema_detail::Encode(visual.scale)},
         {"rotation", visual.rotation},
         {"tint", schema_detail::Encode(visual.tint)}};
+    if (visual.asset_id)
+        result["asset_id"] = visual.asset_id->value;
+    else
+        result["asset"] = visual.asset.generic_string();
+    return result;
 }
 
 Object Decode(const Json& record)
@@ -364,6 +376,7 @@ private:
         expanded_bytes_ += sizeof(Object) + object.name.size() + object.id.size() + object.parent.size() + path_bytes;
         if (object.visual)
         {
+            if (object.visual->asset_id) expanded_bytes_ += object.visual->asset_id->value.size();
             const auto& asset = object.visual->asset.native();
             const auto separators = std::ranges::count(asset, std::filesystem::path::preferred_separator);
             expanded_bytes_ += 2 * asset.size() + static_cast<std::size_t>(separators) * sizeof(std::filesystem::path);
@@ -421,21 +434,6 @@ Json Document(const Scene& scene)
         {"instances", std::move(instances)}};
 }
 
-Json Parse(const std::string& bytes)
-{
-    std::vector<std::unordered_set<std::string>> keys;
-    return Json::parse(
-        bytes,
-        [&](int depth, Json::parse_event_t event, Json& value)
-        {
-            if (depth > 64) throw std::invalid_argument("Scene JSON nesting exceeds 64 levels");
-            if (event == Json::parse_event_t::object_start) keys.emplace_back();
-            if (event == Json::parse_event_t::object_end) keys.pop_back();
-            if (event == Json::parse_event_t::key && !keys.back().insert(value.get<std::string>()).second)
-                throw std::invalid_argument("Duplicate JSON key " + value.get<std::string>());
-            return true;
-        });
-}
 }  // namespace
 
 Json SceneJson(const Scene& scene)
@@ -466,7 +464,7 @@ Scene Compose(const Json& json, std::string revision)
     }
     if (!revision.empty())
     {
-        source->initial = scene_file::Revision(SceneJson(scene).dump());
+        source->initial = Fingerprint(SceneJson(scene).dump());
         source->revision = std::move(revision);
     }
     else
@@ -486,7 +484,7 @@ Scene LoadScene(const std::filesystem::path& path)
     const auto bytes = scene_file::Read(path);
     try
     {
-        return Compose(Parse(bytes), scene_file::Revision(bytes));
+        return Compose(ParseDocument(path, bytes), Fingerprint(bytes));
     }
     catch (const std::exception& ex)
     {
@@ -496,17 +494,27 @@ Scene LoadScene(const std::filesystem::path& path)
 
 std::string SaveScene(const std::filesystem::path& path, const Scene& scene, std::string_view expected_revision)
 {
+    const auto parent = path.has_parent_path() ? path.parent_path() : std::filesystem::path(".");
+    DirectoryLock writer(parent, DirectoryLock::Access::Write);
+    return SaveScene(writer, path, scene, expected_revision);
+}
+
+std::string SaveScene(
+    const DirectoryLock& writer,
+    const std::filesystem::path& path,
+    const Scene& scene,
+    std::string_view expected_revision)
+{
     auto contents = Document(scene).dump(2) + "\n";
-    auto revision = scene_file::Revision(contents);
-    scene_file::Write(path, contents, expected_revision);
+    auto revision = Fingerprint(contents);
+    scene_file::Write(writer, path, contents, expected_revision);
     return revision;
 }
 
 std::string Revision(const Scene& scene)
 {
-    if (scene.source && scene.source->initial == scene_file::Revision(SceneJson(scene).dump()))
-        return scene.source->revision;
-    return scene_file::Revision(Document(scene).dump(2) + "\n");
+    if (scene.source && scene.source->initial == Fingerprint(SceneJson(scene).dump())) return scene.source->revision;
+    return Fingerprint(Document(scene).dump(2) + "\n");
 }
 
 Json SceneDocument(const Scene& scene)
@@ -516,7 +524,7 @@ Json SceneDocument(const Scene& scene)
 
 Json ReadJsonFile(const std::filesystem::path& path)
 {
-    return Parse(scene_file::Read(path));
+    return ParseDocument(path, scene_file::Read(path));
 }
 
 bool IsPrefabObject(const Scene& scene, std::string_view id)
@@ -531,7 +539,7 @@ void scene_file::ValidateLinks(const Scene& scene)
         if (object.visual) ValidateVisual(*object.visual);
         for (const auto& [type, data] : object.components)
         {
-            const auto record = Parse(data.data);
+            const auto record = ParseDocument(type, data.data);
             if (Update(type, record) != record)
                 throw std::invalid_argument("Noncanonical component " + type + " on " + object.id);
         }
@@ -619,7 +627,7 @@ void CollectFields(std::vector<OverrideField>& fields, const Json& base, const J
     {
         if (local.contains(key))
             CollectFields(fields, value, local.at(key), child(key));
-        else
+        else if (path.name != "visual" || (key != "asset" && key != "asset_id"))
             fields.push_back(child(key));
     }
     for (const auto& [key, value] : local.items())
@@ -648,6 +656,23 @@ void CopyField(Json& target, const Json& source, std::span<const std::string> ke
         target.erase(keys.front());
 }
 
+void SetVisualAsset(Json& visual, std::string_view key, const Json& value)
+{
+    visual.erase(key == "asset_id" ? "asset" : "asset_id");
+    visual[key] = value;
+}
+
+void CopyOverrideValue(Json& target, const Json& source, const OverrideField& field)
+{
+    if (field.name == "visual.asset" || field.name == "visual.asset_id")
+    {
+        const auto* key = source.contains("asset_id") ? "asset_id" : "asset";
+        SetVisualAsset(target, key, source.at(key));
+        return;
+    }
+    CopyField(target, source, std::span(field.keys).subspan(1));
+}
+
 void PromoteOverrides(Scene& scene, std::string_view id, const OverrideField* field)
 {
     if (!IsPrefabObject(scene, id)) throw std::invalid_argument("Expected a prefab object");
@@ -669,7 +694,7 @@ void PromoteOverrides(Scene& scene, std::string_view id, const OverrideField* fi
         const auto& key = field->keys.front();
         const auto& delta = edits.at(key);
         Json chosen = {{"base", delta.at("base")}, {"value", delta.at("base")}};
-        CopyField(chosen["value"], delta.at("value"), std::span(field->keys).subspan(1));
+        CopyOverrideValue(chosen["value"], delta.at("value"), *field);
         Promote(doc.at("prefabs"), *scene.source, name, relative, {{key, chosen}});
     }
     scene = SceneFromJson(doc);
@@ -702,7 +727,8 @@ void RevertOverride(Scene& scene, std::string_view id, std::string_view field)
     const auto selected = FindField(scene, id, field);
     auto it = std::ranges::find(scene.objects, id, &Object::id);
     auto candidate = Encode(*it);
-    CopyField(candidate, scene.source->inherited.at(it->id), selected.keys);
+    const auto& key = selected.keys.front();
+    CopyOverrideValue(candidate.at(key), scene.source->inherited.at(it->id).at(key), selected);
     *it = Decode(candidate);
 }
 
@@ -760,6 +786,8 @@ Json ObjectSchema()
     auto& fields = result.at("fields");
     for (const auto* key : {"position", "rotation", "scale"}) fields.at(key)["space"] = "local";
     fields["visual"] = {{"type", "visual"}, {"editable", true}, {"kinds", {"sprite", "mesh"}}, {"default", nullptr}};
+    fields["visual"]["references"] = {{"asset_id", "imported asset UUID"}, {"asset", "scene-relative file path"}};
+    fields["visual"]["exclusive"] = {"asset_id", "asset"};
     fields.at("parent")["type"] = "object_id";
     fields.at("parent")["operation"] = "reparent";
     fields.at("properties")["path"] = "properties.NAME";
@@ -788,7 +816,11 @@ void SetObjectField(Object& object, std::string_view key, const Json& value)
     {
         if (!object.visual) throw std::invalid_argument("Expected a visual component");
         auto visual = EncodeVisual(*object.visual);
-        visual.at(std::string(key.substr(7))) = value;
+        const auto field = std::string(key.substr(7));
+        if (field == "asset_id" || field == "asset")
+            SetVisualAsset(visual, field, value);
+        else
+            visual.at(field) = value;
         object.visual = DecodeVisual(visual);
     }
     else if (key.starts_with("properties."))

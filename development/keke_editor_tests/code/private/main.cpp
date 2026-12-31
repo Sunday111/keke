@@ -52,7 +52,8 @@ struct Fixture
 struct Driver
 {
     Fixture fixture;
-    Editor editor{fixture.file};
+    Editor editor;
+    explicit Driver(const fs::path& source = {}) : editor(source.empty() ? fixture.file : source) {}
     kiki::Context ui;
     Frame frame;
     V2 size{1280, 720};
@@ -218,6 +219,166 @@ void Test()
     Check(editor.extent.x() > width, "Dock layout did not collapse empty region");
 }
 
+void TestImportedVisual()
+{
+    Driver d;
+    d.size = {1800, 1000};
+    auto& editor = d.editor;
+    auto preview = [&]
+    {
+        Frame frame;
+        editor.AppendDraftVisuals(frame);
+        Check(frame.sprites.size() == 1, "Expected one imported sprite");
+        return frame.sprites.front().texture;
+    };
+    d.Click("lamp.ppm");
+    d.Click("Import");
+    d.Click("Assign to selected");
+    const auto& visual = editor.Draft().objects.front().visual;
+    Check(visual && visual->asset_id && visual->asset.empty(), "Import assignment must use the asset ID");
+    auto id = *visual->asset_id;
+    Check(preview() == "lamp.ppm" && editor.Save(), "Save imported sprite");
+    auto saved = Revision(LoadScene(d.fixture.file));
+
+    d.Click("Move");
+    auto rename = [&](std::u32string_view name)
+    {
+        d.Click("Destination");
+        d.ui.Keyboard(kiki::Key::LeftCtrl, true);
+        d.ui.Keyboard(kiki::Key::A, true);
+        d.Draw();
+        d.ui.Keyboard(kiki::Key::A, false);
+        d.ui.Keyboard(kiki::Key::LeftCtrl, false);
+        for (auto ch : name) d.ui.Character(ch);
+        d.Draw();
+        d.Click("Confirm move");
+    };
+    rename(U".hidden/light.ppm");
+    Check(d.ui.HasModal() && !fs::exists(d.fixture.root / ".hidden"), "Hidden move escaped the browser");
+    rename(U"light.ppm");
+    const auto source = d.fixture.root / "light.ppm";
+    Check(
+        !d.ui.HasModal() && fs::exists(source) && fs::exists(d.fixture.root / "light.ppm.meta.json"),
+        "Move imported source and metadata");
+    Check(
+        preview() == "light.ppm" && !editor.IsDirty() && Revision(LoadScene(d.fixture.file)) == saved,
+        "Move must update preview without a scene edit");
+    d.Click("Reload");
+    Check(
+        editor.Draft().objects.front().visual->asset_id == id && preview() == "light.ppm",
+        "Resolve moved ID after reload");
+
+    const auto version = editor.AssetVersion();
+    std::ofstream(source) << "broken image";
+    Check(d.Click("Play") == Action::None, "Play accepted stale content before refresh");
+    d.Click("Import");
+    d.Draw();
+    d.At("Stale preview");
+    Check(editor.AssetVersion() == version && preview() == "light.ppm", "Failed reimport evicted the valid preview");
+    Check(d.Click("Run player") == Action::None, "Run player accepted stale content");
+    d.ui.Keyboard(kiki::Key::F5, true);
+    Check(d.Draw() == Action::None, "F5 accepted stale content");
+    d.ui.Keyboard(kiki::Key::F5, false);
+    d.Draw();
+    std::ofstream(source) << "P6\n1 1\n255\nXYZ";
+    d.Click("Import");
+    Check(editor.AssetVersion() > version && d.Click("Play") == Action::Play, "Reimport did not restore play");
+    Check(editor.Draft().objects.front().visual->asset_id == id, "Reimport changed ID");
+
+    std::ofstream(d.fixture.root / "path.ppm") << "P6\n1 1\n255\nABC";
+    d.Click("Refresh");
+    d.Click("path.ppm");
+    d.Click("Assign to selected");
+    const auto& path = editor.Draft().objects.front().visual;
+    Check(
+        path && !path->asset_id && path->asset == "path.ppm" && preview() == "path.ppm",
+        "Path assignment retained an ID");
+    d.Click("Undo");
+    Check(preview() == "light.ppm", "Undo lost the imported asset");
+
+    Driver other(d.fixture.file);
+    other.size = d.size;
+    other.editor.Select("lamp");
+    other.Click("light.ppm");
+    const auto before_import = editor.AssetVersion();
+    std::ofstream(source) << "P6\n1 1\n255\nUVW";
+    other.Click("Import");
+    Check(d.Click("Play") == Action::Play && editor.AssetVersion() > before_import, "Play reused an old generation");
+    const auto before_move = editor.AssetVersion();
+    Check(d.Click("Play") == Action::Play && editor.AssetVersion() == before_move, "Play evicted an unchanged preview");
+
+    fs::rename(source, d.fixture.root / "shifted.ppm");
+    fs::rename(d.fixture.root / "light.ppm.meta.json", d.fixture.root / "shifted.ppm.meta.json");
+    other.Click("Move");
+    Check(!other.ui.HasModal(), "Move dialog accepted a stale selection");
+    Check(
+        d.Click("Run player") == Action::RunPlayer && editor.AssetVersion() > before_move && preview() == "shifted.ppm",
+        "Run ignored an external move");
+}
+
+void TestNestedAssetScope()
+{
+    Fixture fixture;
+    auto scene = LoadScene(fixture.file);
+    scene.objects.front().visual.emplace().asset_id = AssetId{"00000000-0000-4000-8000-000000000001"};
+    const auto directory = fixture.root / "sub";
+    fs::create_directory(directory);
+    SaveScene(directory / "scene.json", scene);
+    std::ofstream(directory / "inside.ppm") << "P6\n1 1\n255\nXYZ";
+    Driver d(fixture.file);
+    d.size = {1800, 1000};
+    const auto previous = d.editor.AssetVersion();
+    d.Click("sub/scene.json");
+    d.Click("Open scene");
+    Check(
+        d.editor.ScenePath() == directory / "scene.json" && d.editor.AssetVersion() > previous,
+        "Stale scene kept settings from the previous directory");
+    d.Draw();
+    d.At("Stale preview");
+
+    Driver nested(directory / ".." / "." / "sub" / "scene.json");
+    nested.size = d.size;
+    nested.Draw();
+    nested.At("gallery.json");
+    nested.Click("sub/inside.ppm");
+    nested.Click("Import");
+    nested.Click("Assign to selected");
+    Frame preview;
+    nested.editor.AppendDraftVisuals(preview);
+    Check(
+        preview.scene_root == directory && preview.sprites.size() == 1 &&
+            preview.sprites.front().texture == "inside.ppm",
+        "Nested assets must resolve relative to the current scene");
+    Check(nested.editor.Draft().objects.front().visual->asset_id.has_value(), "Nested assignment lost the import ID");
+}
+
+void TestRepairMissingVisual()
+{
+    Fixture fixture;
+    auto scene = LoadScene(fixture.file);
+    const AssetId missing{"00000000-0000-4000-8000-000000000001"};
+    scene.objects.front().visual.emplace().asset_id = missing;
+    SaveScene(fixture.file, scene);
+    const auto metadata = fixture.root / "lamp.ppm.meta.json";
+    std::ofstream(metadata) << "bad metadata";
+    Driver d(fixture.file);
+    d.size = {1800, 1000};
+    d.Draw();
+    d.At("Stale preview");
+    Check(d.Click("Play") == Action::None, "Play accepted an unresolved catalogue");
+    fs::remove(metadata);
+    d.Click("lamp.ppm");
+    d.Click("Import");
+    Check(d.Click("Run player") == Action::None, "Import silently replaced a missing ID");
+    d.Click("Assign to selected");
+    const auto& visual = d.editor.Draft().objects.front().visual;
+    Check(visual && visual->asset_id && *visual->asset_id != missing && visual->asset.empty(), "Repair missing ID");
+    Frame frame;
+    d.editor.AppendDraftVisuals(frame);
+    Check(frame.sprites.size() == 1 && frame.sprites[0].texture == "lamp.ppm", "Missing repaired preview");
+    Check(d.Click("Play") == Action::Play, "Repair did not restore play");
+}
+
 void TestPrefabInspector()
 {
     Driver d;
@@ -265,6 +426,9 @@ int main()
     {
         Test();
         TestPrefabInspector();
+        TestImportedVisual();
+        TestRepairMissingVisual();
+        TestNestedAssetScope();
     }
     catch (const std::exception& e)
     {

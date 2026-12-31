@@ -1,6 +1,7 @@
 #pragma once
 
 #include <keke_game/game.hpp>
+#include <keke_storage/directory_lock.hpp>
 #include <nlohmann/json_fwd.hpp>
 #include <stdexcept>
 #include <string>
@@ -16,6 +17,11 @@ struct StaleRevision final : std::runtime_error
 
 Scene LoadScene(const std::filesystem::path& path);
 std::string SaveScene(const std::filesystem::path& path, const Scene& scene, std::string_view expected_revision = {});
+std::string SaveScene(
+    const DirectoryLock& writer,
+    const std::filesystem::path& path,
+    const Scene& scene,
+    std::string_view expected_revision);
 void Validate(const Scene& scene);
 std::string Revision(const Scene& scene);
 

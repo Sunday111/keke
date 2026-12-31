@@ -16,6 +16,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "editor_assets.hpp"
 #include "scene_camera.hpp"
 
 namespace keke
@@ -28,6 +29,7 @@ using KeyCode = kiki::Key;
 using Clock = std::chrono::steady_clock;
 constexpr auto discard = "Discard unsaved changes?";
 constexpr auto close = "Close scene?";
+constexpr auto move_asset = "Move asset";
 constexpr auto remove = "Delete subtree?";
 
 struct Snapshot
@@ -66,7 +68,7 @@ struct Editor::State
     SceneCamera camera;
     Scene& scene;
     fs::path file;
-    fs::path root = file.parent_path();
+    fs::path root = ContentRoot(file.parent_path());
     fs::path next_file;
     std::string saved;
     std::string selection;
@@ -85,6 +87,9 @@ struct Editor::State
     std::vector<fs::path> files;
     std::string filter;
     fs::path asset;
+    EditorAssets assets;
+    std::string destination, move_revision;
+    AssetId moving_asset;
     std::vector<std::string> log;
     std::map<std::string, Panel, std::less<>> extensions;
     kiki::DockSpace workspace{"editor"};
@@ -103,14 +108,16 @@ struct Editor::State
 
     State(Scene& source, fs::path path) : scene(source), file(std::move(path)), saved(Revision(source))
     {
+        // ContentRoot has checked the original path for symlinks. Use the same spelling for relative lookups.
+        file = fs::canonical(file.parent_path()) / file.filename();
         workspace.Register("Hierarchy", kiki::Dock::Left);
         workspace.Register("Inspector", kiki::Dock::Right);
         workspace.Register("Content", kiki::Dock::Bottom);
         workspace.Register("Console", kiki::Dock::Bottom);
         workspace.Register("Profiler", kiki::Dock::Bottom);
-        Rebuild();
-        Scan();
         Notify("Opened " + file.filename().string());
+        Scan();
+        Rebuild();
     }
 
     void Notify(std::string text, bool error = false)
@@ -121,10 +128,19 @@ struct Editor::State
         log.push_back(message);
     }
 
+    void RefreshAssets(EditorAssets::Trigger trigger = EditorAssets::Trigger::Refresh)
+    {
+        if (assets.Refresh(scene, file.parent_path(), trigger))
+        {
+            ++asset_version;
+            ++version;
+        }
+        if (!assets.Issue().empty()) Notify(assets.Issue(), true);
+    }
+
     void Scan()
     {
-        ++asset_version;
-        ++version;
+        RefreshAssets();
         files.clear();
         std::error_code ec;
 
@@ -159,6 +175,9 @@ struct Editor::State
             children[object.parent].push_back(i);
         }
         resolved = ResolveHierarchy(scene);
+        const bool stale = !assets.Issue().empty();
+        assets.Rebuild(scene);
+        if (stale && assets.Issue().empty()) ++asset_version;
         auto visit = [&](auto& self, const std::string& parent, size_t depth) -> void
         {
             auto found = children.find(parent);
@@ -240,7 +259,7 @@ struct Editor::State
             [&]
             {
                 Commit();
-                saved = SaveScene(file, scene, saved);
+                saved = SaveProjectScene(file, scene, saved);
                 dirty = false;
                 Notify("Saved " + file.filename().string());
             });
@@ -260,11 +279,11 @@ struct Editor::State
                     selection.clear();
                 }
                 file = next_file;
-                ++asset_version;
                 Restore({std::move(loaded), selection});
                 undo.clear();
                 redo.clear();
                 Notify("Opened " + file.filename().string());
+                RefreshAssets();
             });
     }
 
@@ -448,7 +467,7 @@ struct Editor::State
         auto& visual = *object.visual;
         bool sprite = visual.kind == VisualKind::Sprite;
         if (!ui.Header(sprite ? "Sprite" : "Mesh", true)) return;
-        ui.Text(visual.asset.empty() ? (sprite ? "Rectangle" : "Box") : visual.asset.string());
+        ui.Text(assets.Label(visual));
         Edit(visual.scale.x(), ui.Drag("Scale X", visual.scale.x(), .01f, .001f));
         Edit(visual.scale.y(), ui.Drag("Scale Y", visual.scale.y(), .01f, .001f));
         if (!sprite) Edit(visual.scale.z(), ui.Drag("Scale Z", visual.scale.z(), .01f, .001f));
@@ -467,18 +486,10 @@ struct Editor::State
         }
     }
 
-    Visual ResolveVisual(const fs::path& path, Visual visual = {}) const
-    {
-        visual.kind = path.extension() == ".obj" ? VisualKind::Mesh : VisualKind::Sprite;
-        visual.asset = (root / path).lexically_relative(file.parent_path());
-        ValidateVisual(visual);
-        return visual;
-    }
-
     void AssignVisual()
     {
         auto& object = scene.objects.at(indices.at(selection));
-        auto visual = ResolveVisual(asset, object.visual.value_or(Visual{}));
+        auto visual = assets.Assign(root / asset, object.visual.value_or(Visual{}));
         Begin();
         object.visual = std::move(visual);
         Commit();
@@ -710,9 +721,36 @@ struct Editor::State
         return ext == ".obj" || ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".ppm";
     }
 
+    void MoveAsset()
+    {
+        if (const auto* entry = assets.Find(root / asset); !entry || entry->id != moving_asset.value)
+            throw std::invalid_argument("Asset selection changed. Refresh Content.");
+        const auto source = (root / asset).lexically_relative(file.parent_path());
+        for (const auto& part : fs::path(destination))
+            if (part.native().starts_with('.'))
+                throw std::invalid_argument("Use a visible file and directory in Content.");
+        const auto target = (root / destination).lexically_relative(file.parent_path());
+        if (target.empty() || *target.begin() == "..")
+            throw std::invalid_argument("Move within the current scene directory.");
+        auto uses_path = [&](const Scene& draft)
+        {
+            return std::ranges::any_of(
+                draft.objects,
+                [&](const Object& object) { return object.visual && object.visual->asset == source; });
+        };
+        if (uses_path(scene) || std::ranges::any_of(undo, uses_path, &Snapshot::scene) ||
+            std::ranges::any_of(redo, uses_path, &Snapshot::scene))
+            throw std::invalid_argument(
+                "A draft or undo step still uses the file path. Assign the imported asset, save and reload.");
+        auto moved = Catalogue(root).Move(moving_asset.value, destination, move_revision);
+        asset = moved.path;
+        Notify("Moved " + asset.string());
+        Scan();
+    }
+
     void Content(Ui& ui, bool playing)
     {
-        if (ui.Button("Refresh")) Scan();
+        if (Button(ui, "Refresh", !playing)) Scan();
         ui.SameLine();
         ui.SetNextWidth(std::min(ui.Available().x(), 230.f * ui.Scale()));
         ui.InputText("Search", filter).Apply(filter);
@@ -735,24 +773,41 @@ struct Editor::State
             if (Button(ui, "Assign to selected", !playing && !selection.empty())) Try([&] { AssignVisual(); });
             ui.SameLine();
             if (Button(ui, "Import", !playing))
+            {
                 Try(
                     [&]
                     {
                         auto result = Catalogue(root).Import(asset);
-                        ++asset_version;
-                        ++version;
                         Notify("Imported " + result.kind + "  /  " + result.path.string());
                     });
+                RefreshAssets();
+            }
             ui.SameLine();
+            if (const auto* entry = assets.Find(root / asset))
+            {
+                if (Button(ui, "Move", !playing && !pending && !entry->stale && assets.Issue().empty()))
+                    Try(
+                        [&]
+                        {
+                            Catalogue catalogue(root);
+                            move_revision = catalogue.Revision();
+                            const auto entries = catalogue.List();
+                            auto current = std::ranges::find(entries, asset, &Asset::path);
+                            if (current == entries.end() || current->id != entry->id || current->stale)
+                                throw AssetConflict("Asset selection changed. Refresh Content.");
+                            destination = asset.generic_string();
+                            moving_asset = AssetId{current->id};
+                            ui.OpenModal(move_asset);
+                        });
+                ui.SameLine();
+            }
             if (ui.Button("Dependencies"))
                 Try(
                     [&]
                     {
                         Catalogue catalogue(root);
-                        auto items = catalogue.List();
-                        auto it = std::ranges::find(items, asset, &Asset::path);
-                        if (it == items.end())
-                            throw std::invalid_argument("Import this asset to inspect dependencies.");
+                        const auto* it = assets.Find(root / asset);
+                        if (!it) throw std::invalid_argument("Import this asset to inspect dependencies.");
                         for (auto& id : it->dependencies) Notify("Uses " + id);
                         auto dependants = catalogue.Dependencies(it->id, true);
                         for (auto& id : dependants) Notify("Used by " + id);
@@ -834,7 +889,7 @@ struct Editor::State
     void DropVisual(const Frame& frame, kiki::Rect view, V2 pixel, const Projection& projection)
     {
         Object item;
-        item.visual = ResolveVisual(dragging_asset);
+        item.visual = assets.Assign(root / dragging_asset, {});
         item.name = dragging_asset.stem().string();
         if (item.visual->kind == VisualKind::Sprite)
         {
@@ -1075,6 +1130,11 @@ struct Editor::State
                 action = Action::Close;
         }
         ui.EndDisabled();
+        if (action == Action::Play || action == Action::RunPlayer)
+        {
+            RefreshAssets(EditorAssets::Trigger::Launch);
+            if (!assets.Issue().empty()) action = Action::None;
+        }
         if (action != Action::None) ui.Focus(0);
         ui.Text((is_dirty ? "* " : "") + scene.name, ui.Get(kiki::style::Heading));
         ui.SameLine();
@@ -1084,6 +1144,11 @@ struct Editor::State
                       : "SCENE",
             ui.Get(kiki::style::Emphasis));
         ui.SameLine();
+        if (!assets.Issue().empty())
+        {
+            ui.Text("Stale preview", ui.Get(kiki::style::Invalid));
+            ui.SameLine();
+        }
         ui.Text(
             playing || (!failed && !status.message.empty()) ? status.message : message,
             ui.Get(failed ? kiki::style::Invalid : kiki::style::Quote));
@@ -1107,6 +1172,16 @@ struct Editor::State
                 Reload();
                 ui.CloseModal();
             }
+            ui.SameLine();
+            if (ui.Button("Cancel")) ui.CloseModal();
+            ui.EndModal();
+        }
+        if (ui.BeginModal(move_asset))
+        {
+            ui.Text("Path relative to Content");
+            ui.InputText("Destination", destination).Apply(destination);
+            if (failed) ui.WrappedText(message);
+            if (ui.Button("Confirm move") && Try([&] { MoveAsset(); })) ui.CloseModal();
             ui.SameLine();
             if (ui.Button("Cancel")) ui.CloseModal();
             ui.EndModal();
@@ -1189,7 +1264,7 @@ void Editor::Select(std::string_view id)
 
 void Editor::AppendDraftVisuals(Frame& frame) const
 {
-    AppendResolvedVisuals(frame, draft_, state_->resolved, ScenePath().parent_path());
+    AppendResolvedVisuals(frame, draft_, state_->resolved, ScenePath().parent_path(), nullptr, state_->assets.Paths());
 }
 
 void Editor::PrepareView(Frame& frame)

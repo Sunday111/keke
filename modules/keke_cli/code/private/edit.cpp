@@ -1,4 +1,5 @@
 #include <keke_scene/schema.hpp>
+#include <map>
 
 #include "commands.hpp"
 
@@ -116,6 +117,51 @@ Json Edit(Scene& scene, const Json& request)
         }
     }
     Validate(scene);
+    return Json::diff(before, SceneDocument(scene));
+}
+
+Json MigrateVisualAssets(Scene& scene, const std::vector<Asset>& assets)
+{
+    std::map<std::filesystem::path, const Asset*> by_path;
+    for (const auto& asset : assets) by_path.emplace(asset.path, &asset);
+
+    auto migrate = [&](Json& visual)
+    {
+        if (!visual.contains("asset")) return;
+        const auto path = visual.at("asset").get<std::string>();
+        if (path.empty()) return;
+        const auto found = by_path.find(path);
+        if (found == by_path.end()) throw std::invalid_argument("Import visual asset before migration: " + path);
+        const auto& asset = *found->second;
+        if (asset.stale) throw std::invalid_argument("Reimport stale visual asset before migration: " + path);
+        visual.erase("asset");
+        visual["asset_id"] = asset.id;
+    };
+    auto migrate_overrides = [&](Json& owner)
+    {
+        if (!owner.contains("overrides")) return;
+        for (auto& overrides : owner.at("overrides"))
+        {
+            if (!overrides.contains("visual")) continue;
+            auto& delta = overrides.at("visual");
+            migrate(delta.at("base"));
+            migrate(delta.at("value"));
+        }
+    };
+    auto migrate_layer = [&](Json& layer)
+    {
+        for (auto& object : layer.at("objects"))
+            if (object.contains("visual")) migrate(object.at("visual"));
+        migrate_overrides(layer);
+        if (layer.contains("instances"))
+            for (auto& instance : layer.at("instances")) migrate_overrides(instance);
+    };
+    const auto before = SceneDocument(scene);
+    auto document = before;
+    migrate_layer(document);
+    if (document.contains("prefabs"))
+        for (auto& definition : document.at("prefabs")) migrate_layer(definition);
+    scene = SceneFromJson(document);
     return Json::diff(before, SceneDocument(scene));
 }
 }  // namespace keke::cli
