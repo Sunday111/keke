@@ -1,9 +1,11 @@
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <keke_scene/scene.hpp>
 #include <keke_scene/schema.hpp>
+#include <map>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 
@@ -47,6 +49,7 @@ void TestSchema(const std::filesystem::path& path)
         std::uint16_t capacity = 10;
         bool reusable = true;
         std::string label = "Charge";
+        std::map<std::string, float> weights;
         V2 offset{1, 2};
         Color colour{1, 1, 0, 1};
     };
@@ -55,6 +58,7 @@ void TestSchema(const std::filesystem::path& path)
         .Field<&Charge::capacity>("max", "Capacity")
         .Field<&Charge::reusable>("reusable", "Reusable")
         .Field<&Charge::label>("label", "Name")
+        .Field<&Charge::weights>("weights", "Weights")
         .Field<&Charge::offset>("offset", "Offset", {.unit = "m"})
         .Field<&Charge::colour>("colour", "Tint")
         .Check(
@@ -181,6 +185,132 @@ void TestFiles(const std::filesystem::path& path)
     }
 }
 
+void TestPrefabFields(const std::filesystem::path& path)
+{
+    auto scene = SceneFromJson(Json::parse(R"({
+        "name":"Hall","objects":[],
+        "prefabs":{
+          "lamp":{"objects":[{"id":"lens","name":"Lens","properties":{"intensity":2,"colour":1},
+              "components":{"charge":{"type":"charge","version":2,"fields":{"left":3,"max":10}}}}]},
+          "room":{"objects":[{"id":"base","name":"Base"}],
+             "instances":[{"id":"lamp","prefab":"lamp","parent":"base"}]}
+        },
+        "instances":[{"id":"left","prefab":"room"},{"id":"right","prefab":"room"}]
+    })"));
+    SetObjectField(scene.objects[1], "properties.intensity", 4);
+    SetObjectField(scene.objects[1], "components.charge.left", 7);
+    auto doc = SceneDocument(scene);
+    auto& lens = doc["prefabs"]["lamp"]["objects"][0];
+    lens["name"] = "Glass";
+    lens["properties"]["colour"] = 8;
+    lens["components"]["charge"]["fields"]["max"] = 12;
+    auto merged = SceneFromJson(doc);
+    SaveScene(path, merged);
+    Check(SceneDocument(LoadScene(path)) == SceneDocument(merged));
+    for (auto index : {1u, 3u})
+    {
+        const auto& item = merged.objects[index];
+        Check(item.name == "Glass" && Near(item.properties.at("colour"), 8));
+        Check(Near(item.properties.at("intensity"), index == 1 ? 4 : 2));
+        const auto fields = ComponentFields(item).at("charge");
+        Check(fields.at("max") == 12 && fields.at("left") == (index == 1 ? 7 : 3));
+    }
+
+    auto mapped = merged;
+    SetObjectField(mapped.objects[1], "components.charge.weights", Json{{"ice", 2}});
+    ApplyOverride(mapped, "left/lamp/lens", "components.charge.weights");
+    Check(ComponentFields(mapped.objects[3]).at("charge").at("weights").at("ice") == 2);
+    SetObjectField(mapped.objects[1], "components.charge.weights", Json{{"sun", 3}});
+    RevertOverride(mapped, "left/lamp/lens", "components.charge.weights");
+    Check(ComponentFields(mapped.objects[1]).at("charge").at("weights").at("ice") == 2);
+
+    auto partial = merged;
+    SetObjectField(partial.objects[1], "components.charge.label", "Spare");
+    Check(OverrideFields(partial, "left/lamp/lens").size() == 3);
+    ApplyOverride(partial, "left/lamp/lens", "components.charge.left");
+    Check(ComponentFields(partial.objects[3]).at("charge").at("left") == 7);
+    Check(ComponentFields(partial.objects[3]).at("charge").at("label") == "Charge");
+    Check(Near(partial.objects[3].properties.at("intensity"), 2));
+    RevertOverride(partial, "left/lamp/lens", "components.charge.label");
+    Check(OverrideFields(partial, "left/lamp/lens") == std::vector<std::string>{"properties.intensity"});
+    Reject([&] { ApplyOverride(partial, "left/lamp/lens", "properties.missing"); });
+    DetachComponent(partial.objects[1], "charge");
+    RevertOverride(partial, "left/lamp/lens", "components.charge");
+    Check(ComponentFields(partial.objects[1]).at("charge").at("left") == 7);
+    SetObjectField(partial.objects[1], "components.charge.max", 15);
+    SetObjectField(partial.objects[1], "components.charge.left", 14);
+    const auto unchanged = SceneDocument(partial);
+    Reject([&] { ApplyOverride(partial, "left/lamp/lens", "components.charge.left"); });
+    Reject([&] { RevertOverride(partial, "left/lamp/lens", "components.charge.max"); });
+    Check(SceneDocument(partial) == unchanged);
+
+    lens["properties"]["intensity"] = 3;
+    try
+    {
+        SceneFromJson(doc);
+        Check(false);
+    }
+    catch (const std::invalid_argument& error)
+    {
+        Check(
+            std::string_view(error.what())
+                .contains("left/lamp/lens.properties.intensity (base 2.0, inherited 3.0, local 4.0)"));
+    }
+    lens["properties"].erase("intensity");
+    Reject([&] { SceneFromJson(doc); });
+    lens["properties"]["intensity"] = 4;
+    Check(!SceneDocument(SceneFromJson(doc))["instances"][0]["overrides"]["lamp/lens"].contains("properties"));
+    lens["components"]["charge"]["fields"]["max"] = 5;
+    Reject([&] { SceneFromJson(doc); });
+    lens.erase("components");
+    Reject([&] { SceneFromJson(doc); });
+
+    ApplyOverrides(merged, "left/lamp/lens");
+    auto nested = SceneDocument(merged);
+    nested["prefabs"]["lamp"]["objects"][0]["properties"]["colour"] = 9;
+    auto updated = SceneFromJson(nested);
+    SetObjectField(updated.objects[1], "properties.intensity", 6);
+    ApplyOverrides(updated, "left/lamp/lens");
+    auto promoted = SceneDocument(updated);
+    promoted["prefabs"]["lamp"]["objects"][0]["properties"]["colour"] = 10;
+    const auto result = SceneFromJson(promoted);
+    Check(Near(result.objects[3].properties.at("colour"), 10) && Near(result.objects[3].properties.at("intensity"), 6));
+}
+
+void TestVariantFields(const std::filesystem::path& path)
+{
+    std::ofstream(path) << R"({
+        "name":"Workshop","objects":[],
+        "prefabs":{
+          "lamp":{"objects":[{"id":"lens","name":"Lens","speed":4},{"id":"tip","parent":"lens","name":"Tip","speed":4}]},
+          "light":{"objects":[{"id":"bulb","name":"Bulb"}]},
+          "room":{"objects":[{"id":"base","name":"Base"}],
+            "instances":[{"id":"lamp","parent":"base","prefab":"lamp",
+              "overrides":{"tip":{"speed":{"base":2,"value":4}}}}]},
+          "variant":{"base":"room","objects":[],
+            "instances":[{"id":"lamp","parent":"base","prefab":"light"}],
+            "overrides":{"lamp/tip":{"speed":{"base":2,"value":4}}}}
+        },
+        "instances":[{"id":"one","prefab":"variant"},{"id":"two","prefab":"room"}]
+    })";
+    auto scene = LoadScene(path);
+    const auto before = Revision(scene);
+    auto& lens = *std::ranges::find(scene.objects, "one/lamp/lens", &Object::id);
+    lens.speed = 5;
+    RevertOverride(scene, "one/lamp/lens", "speed");
+    Check(Revision(scene) == before);
+    lens.speed = 6;
+    ApplyOverride(scene, "one/lamp/lens", "speed");
+    auto doc = SceneDocument(scene);
+    auto& definitions = doc.at("prefabs");
+    Check(definitions.at("variant").at("overrides").at("lamp/lens").at("speed").at("value") == 6);
+    Check(!definitions.at("variant").at("overrides").contains("lamp/tip"));
+    Check(!definitions.at("room").at("instances").at(0).contains("overrides"));
+    definitions.at("lamp").at("objects").erase(1);
+    auto updated = SceneFromJson(doc);
+    Check(Near(std::ranges::find(updated.objects, "two/lamp/lens", &Object::id)->speed, 4));
+}
+
 void TestPrefabs(const std::filesystem::path& path)
 {
     auto json = Json::parse(R"({
@@ -271,6 +401,8 @@ int main()
     TestSchema(fixture.directory + "/schema.json");
     TestGraph();
     TestFiles(fixture.directory + "/scene.json");
+    TestPrefabFields(fixture.directory + "/fields.json");
+    TestVariantFields(fixture.directory + "/variant.json");
     TestPrefabs(fixture.directory + "/nested.json");
     std::cout << "Scene tests passed\n";
 }

@@ -114,6 +114,39 @@ def prefabs(bin_dir, temp):
         if commit["revision"] == preview["revision"] or commit["data"]["diff"] != preview["data"]["diff"]:
             raise AssertionError(f"Invalid prefab change for {operation}")
         run(cli, "validate", "--project", scene)
+    source = EXAMPLES / "keke_lantern_vault_example/content/keke_lantern_vault_example/scene.json"
+    doc = json.loads(source.read_text())
+    properties = doc["prefabs"]["Lens"]["objects"][0]["properties"]
+    properties["intensity"] = 2
+    scene.write_text(json.dumps(doc))
+    inspect = ("scene", "inspect", "--project", scene)
+    occurrence = "ice/lens/glass"
+    sibling = "sun/lens/glass"
+
+    def lenses():
+        return {item["id"]: item for item in run(cli, *inspect)["data"]["objects"]}
+
+    objects = lenses()
+    if objects[occurrence]["properties"] != {"azure": 1, "intensity": 2} or objects[sibling]["properties"]["azure"] != 0:
+        raise AssertionError("A local colour edit masked an inherited change")
+    for kind, expected in (("revert", 0), ("apply_override", 1)):
+        scene.write_text(json.dumps(doc))
+        op = {"op": kind, "object": occurrence, "field": "properties.azure"}
+        request.write_text(json.dumps({"version": 1, "operations": [op]}))
+        preview = run(cli, *apply, "--dry-run")
+        run(cli, *apply, "--expect-revision", preview["revision"])
+        objects = lenses()
+        if objects[occurrence]["name"] != "Azure lens" or objects[sibling]["name"] != "Amber lens":
+            raise AssertionError("Single-field operation changed the name")
+        for key in (occurrence, sibling):
+            if objects[key]["properties"] != {"azure": expected, "intensity": 2}:
+                raise AssertionError((kind, key, objects[key]))
+    properties["azure"] = 2
+    scene.write_text(json.dumps(doc))
+    before = scene.read_bytes()
+    conflict = run(cli, *apply, "--dry-run", status=3)
+    if scene.read_bytes() != before or "ice/lens/glass.properties.azure" not in str(conflict["diagnostics"]):
+        raise AssertionError(conflict)
     print("Prefab operations passed")
 
 

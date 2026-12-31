@@ -36,6 +36,16 @@ void ApplyOperation(Scene& scene, const Json& op)
     if (object == scene.objects.end()) throw std::invalid_argument("Unknown object " + id);
     if (kind == "revert" || kind == "apply_override" || kind == "unpack")
     {
+        if (kind != "unpack" && op.contains("field"))
+        {
+            CheckKeys(op, {"op", "object", "field"});
+            auto field = op.at("field").get<std::string>();
+            if (kind == "revert")
+                RevertOverride(scene, id, field);
+            else
+                ApplyOverride(scene, id, field);
+            return;
+        }
         CheckKeys(op, {"op", "object"});
         if (kind == "revert")
             RevertOverrides(scene, id);

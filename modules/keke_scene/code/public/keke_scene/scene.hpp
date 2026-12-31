@@ -3,7 +3,9 @@
 #include <keke_game/game.hpp>
 #include <nlohmann/json_fwd.hpp>
 #include <stdexcept>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace keke
 {
@@ -25,6 +27,9 @@ void Reparent(Scene& scene, std::string_view object_id, std::string_view new_par
 nlohmann::json SceneDocument(const Scene& scene);
 nlohmann::json ReadJsonFile(const std::filesystem::path& path);
 bool IsPrefabObject(const Scene& scene, std::string_view id);
+std::vector<std::string> OverrideFields(const Scene& scene, std::string_view id);
+void RevertOverride(Scene& scene, std::string_view id, std::string_view field);
+void ApplyOverride(Scene& scene, std::string_view id, std::string_view field);
 void RevertOverrides(Scene& scene, std::string_view id);
 void ApplyOverrides(Scene& scene, std::string_view id);
 void Unpack(Scene& scene, std::string_view id);
