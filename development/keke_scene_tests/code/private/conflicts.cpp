@@ -131,4 +131,24 @@ void TestPrefabConflicts()
     Check(clean.conflicts.empty() && clean.revision == resolved && Revision(clean.scene.value()) == resolved);
     const auto items = SceneJson(clean.scene.value()).at("objects");
     Check(items.at(0).at("speed") == 5 && items.at(1).at("speed") == 6);
+
+    std::ofstream(path) << R"({
+        "name":"Escapes","objects":[],
+        "prefabs":{
+            "base":{"objects":[
+                {"id":"x","name":"X","properties":{"a.speed":3,"b\\c":3}},
+                {"id":"x.properties.a","name":"Child","parent":"x","speed":3}]},
+            "v.1\\a":{"base":"base","objects":[],"overrides":{"x.properties.a":{"speed":{"base":2,"value":4}}}}
+        },
+        "instances":[{"id":"i","prefab":"base","overrides":{
+            "x":{"properties":{"base":{"a.speed":2,"b\\c":2},"value":{"a.speed":4,"b\\c":4}}},
+            "x.properties.a":{"speed":{"base":2,"value":4}}
+        }}]
+    })";
+    const auto escaped = ReviewPrefabs(path);
+    Check(escaped.conflicts.size() == 4);
+    Check(escaped.conflicts[0].field == R"(prefabs.v\.1\\a.x\.properties\.a.speed)");
+    Check(escaped.conflicts[1].field == R"(i/x.properties.a\.speed)");
+    Check(escaped.conflicts[2].field == R"(i/x.properties.b\\c)");
+    Check(escaped.conflicts[3].field == R"(i/x\.properties\.a.speed)");
 }

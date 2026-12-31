@@ -566,6 +566,45 @@ void TestInstanceStructure(const std::string& path)
     Reject([&] { SceneFromJson(json); });
 }
 
+void TestReservedIds()
+{
+    auto doc = Json::parse(R"({
+        "name":"Workshop","objects":[],
+        "prefabs":{
+            "L":{"objects":[{"id":"root","name":"Root"},
+                {"id":"arm","name":"Arm","parent":"root"},{"id":"tip","name":"Tip","parent":"arm"}]},
+            "P":{"objects":[{"id":"r","name":"Room"},{"id":"lamp/arm","name":"Impostor","parent":"r"}],
+                "instances":[{"id":"lamp","prefab":"L","parent":"r","removed":["arm"]}]}
+        },
+        "instances":[{"id":"i","prefab":"P"}]
+    })");
+    Reject<std::invalid_argument>([&] { SceneFromJson(doc); });
+
+    auto& room = doc["prefabs"]["P"];
+    room["objects"].erase(1);
+    room["instances"][0]["removed"] = {"arm", "tip"};
+    auto valid = SceneFromJson(doc);
+    Check(RemovedPrefabObjects(valid, "i/r").empty());
+    Check(SceneDocument(valid).at("prefabs") == doc.at("prefabs"));
+    doc["objects"].push_back({{"id", "i/lamp/arm"}, {"name", "Outer impostor"}});
+    Reject<std::invalid_argument>([&] { SceneFromJson(doc); });
+    doc["objects"].clear();
+
+    auto& variant = doc["prefabs"]["V"];
+    variant = Json::parse(R"({"base":"P","objects":[{"id":"lamp/tip","name":"Tip","parent":"r"}]})");
+    Reject<std::invalid_argument>([&] { SceneFromJson(doc); });
+    variant = Json::parse(R"({"base":"L","removed":["arm"],"objects":[{"id":"arm","name":"Arm","parent":"root"}]})");
+    Reject<std::invalid_argument>([&] { SceneFromJson(doc); });
+
+    variant["objects"].clear();
+    variant["removed"] = {"arm", "tip"};
+    doc["instances"].push_back({{"id", "j"}, {"prefab", "V"}});
+    doc["objects"].push_back({{"id", "other/arm"}, {"name", "Independent"}});
+    Check(SceneFromJson(doc).objects.size() == 4);
+    doc["objects"][0]["id"] = "j/arm";
+    Reject<std::invalid_argument>([&] { SceneFromJson(doc); });
+}
+
 struct Fixture
 {
     std::string directory = "/tmp/keke-scene-XXXXXX";
@@ -588,6 +627,7 @@ int main()
     Fixture fixture;
     TestSchema(fixture.directory + "/schema.json");
     TestPrefabConflicts();
+    TestReservedIds();
     TestInstanceStructure(fixture.directory + "/structure.json");
     TestVisualIdentity(fixture.directory + "/visual.json");
     TestGraph();

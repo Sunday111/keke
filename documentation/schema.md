@@ -112,7 +112,7 @@ Each migration consumes one version and produces the next on a private copy. A m
 
 When opening or reloading a conflicted scene, the editor shows each field with its original, inherited and local values. Choose **Keep local** or **Use inherited**. Use **Back** to reconsider a choice. **Resolve conflicts** updates the draft. Save and Play stay disabled until resolution. Undo can reopen the review until you save.
 
-For a headless review, start with the exact source revision returned by the first command. Put the choices in review order in `choices.json`, for example `{"version":1,"choices":[{"field":"ice/lens/glass.name","choice":"local"}]}`. The other choice is `"inherited"`.
+For a headless review, start with the exact source revision returned by the first command. Put the choices in review order in `choices.json`, for example `{"version":1,"choices":[{"field":"ice/lens/glass.name","choice":"local"}]}`. The other choice is `"inherited"`. Copy each `field` string exactly as returned by `prefab conflicts`. Keke escapes literal dots and backslashes in names to distinguish them from field separators.
 
 ```sh
 "$GAME" prefab conflicts --project "$SCENE" --json

@@ -177,6 +177,18 @@ std::vector<Object> Locals(const Json& document)
     return objects;
 }
 
+std::string ConflictSegment(std::string_view name)
+{
+    std::string result;
+    result.reserve(name.size());
+    for (char ch : name)
+    {
+        if (ch == '.' || ch == '\\') result += '\\';
+        result += ch;
+    }
+    return result;
+}
+
 void MergeOverride(
     Json& inherited,
     const Json& base,
@@ -232,16 +244,24 @@ void MergeOverride(
         auto source = inherited.find(key);
         if (source == inherited.end())
         {
-            if (edited != local.end() && keep(path + "." + key, &original, nullptr, &*edited)) inherited[key] = *edited;
+            if (edited != local.end() && keep(path + "." + ConflictSegment(key), &original, nullptr, &*edited))
+                inherited[key] = *edited;
         }
         else if (edited == local.end())
         {
-            if (*source == original || keep(path + "." + key, &original, &*source, nullptr)) inherited.erase(source);
+            if (*source == original || keep(path + "." + ConflictSegment(key), &original, &*source, nullptr))
+                inherited.erase(source);
         }
         else
         {
             const bool envelope = depth == 1 && key == "fields" && base.contains("type") && base.at("type").is_string();
-            MergeOverride(*source, original, *edited, envelope ? path : path + "." + key, review, depth + 1);
+            MergeOverride(
+                *source,
+                original,
+                *edited,
+                envelope ? path : path + "." + ConflictSegment(key),
+                review,
+                depth + 1);
         }
     }
     for (const auto& [key, value] : local.items())
@@ -250,7 +270,7 @@ void MergeOverride(
         auto source = inherited.find(key);
         if (source == inherited.end())
             inherited[key] = value;
-        else if (*source != value && keep(path + "." + key, nullptr, &*source, &value))
+        else if (*source != value && keep(path + "." + ConflictSegment(key), nullptr, &*source, &value))
             *source = value;
     }
 }
@@ -284,7 +304,12 @@ void ApplyOverrides(Json& record, Json& edits, scene_file::ReviewContext* review
         else
         {
             delta["base"] = inherited;
-            MergeOverride(inherited, base, local, prefix + record.at("id").get<std::string>() + "." + field, review);
+            MergeOverride(
+                inherited,
+                base,
+                local,
+                prefix + ConflictSegment(record.at("id").get_ref<const std::string&>()) + "." + field,
+                review);
             delta["value"] = inherited;
             if (inherited == delta["base"])
             {
@@ -310,10 +335,17 @@ void PruneOverrides(Json& owner, Json& overrides)
 
 class Composer
 {
+    using ReservedIds = std::unordered_set<std::string>;
+    struct Expansion
+    {
+        Scene scene;
+        ReservedIds reserved;
+    };
+
 public:
     explicit Composer(SceneSource& data, scene_file::ReviewContext* review) : source_(data), review_(review) {}
 
-    void Expand(Scene& scene, Json& instances, bool outer)
+    void Expand(Scene& scene, Json& instances, ReservedIds& reserved, bool outer)
     {
         if (!instances.is_array()) throw std::invalid_argument("Expected an array of instances");
         std::unordered_set<std::string> ids;
@@ -332,20 +364,18 @@ public:
             const auto removed = instance.value("removed", std::vector<std::string>{});
             std::unordered_set<std::string> hidden(removed.begin(), removed.end());
             if (hidden.size() != removed.size()) throw std::invalid_argument("Duplicate removal in " + id);
-            for (const auto& inherited : prefab.objects)
+            for (const auto& key : prefab.reserved) Reserve(reserved, id + "/" + key);
+            for (const auto& inherited : prefab.scene.objects)
             {
-                AccountFor(inherited, 2 * id.size() + parent.size() + 2);
                 if (hidden.erase(inherited.id))
                 {
                     if (inherited.parent.empty()) throw std::invalid_argument("Cannot hide instance root " + id);
-                    if (outer)
-                    {
-                        auto full = id + "/" + inherited.id;
-                        source_.removed[id].push_back(full);
-                        source_.reserved.insert(std::move(full));
-                    }
+                    auto full = id + "/" + inherited.id;
+                    if (outer) source_.removed[id].push_back(full);
+                    Reserve(reserved, std::move(full));
                     continue;
                 }
+                AccountFor(inherited, 2 * id.size() + parent.size() + 2);
                 auto object = inherited;
                 object.id = id + "/" + object.id;
                 object.parent = object.parent.empty() ? parent : id + "/" + object.parent;
@@ -362,7 +392,7 @@ public:
                         record,
                         overrides.at(inherited.id),
                         review_,
-                        outer ? "" : "prefabs." + scene.name + ".");
+                        outer ? "" : "prefabs." + ConflictSegment(scene.name) + ".");
                     object = Decode(record);
                     if (inherited.parent.empty() != object.parent.empty())
                         throw std::invalid_argument("Cannot change instance root " + object.id);
@@ -377,7 +407,7 @@ public:
         }
     }
 
-    const Scene& Resolve(const std::string& name)
+    const Expansion& Resolve(const std::string& name)
     {
         if (auto it = resolved_.find(name); it != resolved_.end()) return it->second;
         if (name.empty() || !source_.prefabs.contains(name)) throw std::invalid_argument("Missing prefab " + name);
@@ -386,7 +416,8 @@ public:
 
         auto& def = source_.prefabs.at(name);
         CheckKeys(def, {"objects", "instances", "base", "overrides", "removed"});
-        Scene prefab{name, Locals(def)};
+        Expansion result{Scene{name, Locals(def)}, {}};
+        auto& prefab = result.scene;
         if (def.contains("base"))
         {
             const auto& base = Resolve(def.at("base").get<std::string>());
@@ -397,15 +428,20 @@ public:
             std::unordered_set<std::string> tombstones(removed.begin(), removed.end());
             if (tombstones.size() != removed.size()) throw std::invalid_argument("Duplicate removal in " + name);
             std::size_t used = 0;
-            for (const auto& item : base.objects)
+            for (const auto& key : base.reserved) Reserve(result.reserved, key);
+            for (const auto& item : base.scene.objects)
             {
-                if (tombstones.erase(item.id)) continue;
+                if (tombstones.erase(item.id))
+                {
+                    Reserve(result.reserved, item.id);
+                    continue;
+                }
                 if (item.id.contains('/') && def.contains("instances")) source_.variant_objects[name].insert(item.id);
                 AccountFor(item, 0);
                 if (overrides.contains(item.id))
                 {
                     auto record = Encode(item);
-                    ApplyOverrides(record, overrides.at(item.id), review_, "prefabs." + name + ".");
+                    ApplyOverrides(record, overrides.at(item.id), review_, "prefabs." + ConflictSegment(name) + ".");
                     prefab.objects.push_back(Decode(record));
                     ++used;
                 }
@@ -418,15 +454,26 @@ public:
         }
         else if (def.contains("overrides") || def.contains("removed"))
             throw std::invalid_argument("Expected a base prefab for " + name);
-        if (def.contains("instances")) Expand(prefab, def.at("instances"), false);
+        if (def.contains("instances")) Expand(prefab, def.at("instances"), result.reserved, false);
+        for (const auto& object : prefab.objects)
+            if (result.reserved.contains(object.id))
+                throw std::invalid_argument("Reserved removed object " + object.id + " in " + name);
         Validate(prefab);
         if (std::ranges::count_if(prefab.objects, [](const Object& object) { return object.parent.empty(); }) != 1)
             throw std::invalid_argument("Prefab " + name + " must have exactly one root");
         visiting_.erase(name);
-        return resolved_.emplace(name, std::move(prefab)).first->second;
+        return resolved_.emplace(name, std::move(result)).first->second;
     }
 
 private:
+    void Reserve(ReservedIds& reserved, std::string id)
+    {
+        expanded_bytes_ += sizeof(std::string) + id.size();
+        CheckBudget();
+        const auto [it, inserted] = reserved.insert(std::move(id));
+        if (!inserted) throw std::invalid_argument("Duplicate removed object " + *it);
+    }
+
     void AccountFor(const Object& object, std::size_t path_bytes)
     {
         expanded_bytes_ += sizeof(Object) + object.name.size() + object.id.size() + object.parent.size() + path_bytes;
@@ -440,6 +487,11 @@ private:
         for (const auto& [key, component] : object.components) expanded_bytes_ += key.size() + component.data.size();
         for (const auto& [key, value] : object.properties)
             expanded_bytes_ += sizeof(decltype(object.properties)::value_type) + key.size();
+        CheckBudget();
+    }
+
+    void CheckBudget()
+    {
         if (++expanded_ > 100000 || expanded_bytes_ > 128 * 1024 * 1024)
             throw std::invalid_argument("Prefab expansion exceeds scene budget");
     }
@@ -449,7 +501,7 @@ private:
     std::size_t expanded_{};
     std::size_t expanded_bytes_{};
     std::unordered_set<std::string> visiting_;
-    std::map<std::string, Scene> resolved_;
+    std::map<std::string, Expansion> resolved_;
 };
 
 Json Document(const Scene& scene)
@@ -523,7 +575,7 @@ Scene Compose(const Json& json, std::string revision, scene_file::ReviewContext*
         if (!source->prefabs.is_object()) throw std::invalid_argument("Expected a prefabs object");
         Composer composer(*source, review);
         for (const auto& [name, definition] : source->prefabs.items()) composer.Resolve(name);
-        composer.Expand(scene, source->instances, true);
+        composer.Expand(scene, source->instances, source->reserved, true);
     }
     scene.source = source;
     if (!revision.empty() && (!review || review->draft.conflicts.empty()))
