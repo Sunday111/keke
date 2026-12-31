@@ -48,7 +48,7 @@ execute_process(
             --plan-entry "manifest\tcontent/klvk_compute_shader_example_copy_files.manifest"
             --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/compute_shader/content"
             --plan-entry "manifest\tcontent/klvk_copy_files.manifest"
-            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/klvk/content"
+            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/modules/klvk/content"
             --plan-entry "manifest\tcontent/klvk_curve_fractal_example_copy_files.manifest"
             --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/curve_fractal/content"
             --plan-entry "manifest\tcontent/klvk_fractal_example_copy_files.manifest"
@@ -137,8 +137,8 @@ option(ZLIB_INSTALL "" OFF)
 add_subdirectory(${YAE_zlib_SOURCES} yae_modules/madler/zlib/v1.3.2 SYSTEM)
 
 include(${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/dependencies/zlib_target.cmake)
-set(YAE_klvk_image_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/image)
-add_subdirectory(${YAE_klvk_image_SOURCES} yae_modules/Sunday111/klvk/main/image SYSTEM)
+set(YAE_klvk_image_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/modules/klvk_image)
+add_subdirectory(${YAE_klvk_image_SOURCES} yae_modules/Sunday111/klvk/main/modules/klvk_image SYSTEM)
 
 set(YAE_keke_assets_SOURCES modules/keke_assets)
 add_subdirectory(${YAE_keke_assets_SOURCES} yae_modules/modules/keke_assets SYSTEM)
@@ -149,14 +149,14 @@ add_subdirectory(${YAE_keke_cli_SOURCES} yae_modules/modules/keke_cli SYSTEM)
 set(YAE_drift_orchard_cli_SOURCES development/hosts/drift_orchard_cli)
 add_subdirectory(${YAE_drift_orchard_cli_SOURCES} yae_modules/development/hosts/drift_orchard_cli SYSTEM)
 
-set(YAE_kiki_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/kiki)
-add_subdirectory(${YAE_kiki_SOURCES} yae_modules/Sunday111/klvk/main/kiki SYSTEM)
+set(YAE_kiki_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/modules/kiki)
+add_subdirectory(${YAE_kiki_SOURCES} yae_modules/Sunday111/klvk/main/modules/kiki SYSTEM)
 
 set(YAE_ass_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/ass/main/modules/ass)
 add_subdirectory(${YAE_ass_SOURCES} yae_modules/Sunday111/ass/main/modules/ass SYSTEM)
 
-set(YAE_klvk_rhi_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/rhi)
-add_subdirectory(${YAE_klvk_rhi_SOURCES} yae_modules/Sunday111/klvk/main/rhi SYSTEM)
+set(YAE_klvk_rhi_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/modules/klvk_rhi)
+add_subdirectory(${YAE_klvk_rhi_SOURCES} yae_modules/Sunday111/klvk/main/modules/klvk_rhi SYSTEM)
 
 # https://github.com/fmtlib/fmt 12.2.0
 set(YAE_fmtlib_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/fmtlib/fmt/12.2.0)
@@ -246,8 +246,8 @@ option(FT_DISABLE_BZIP2 "" ON)
 option(FT_DISABLE_ZLIB "" ON)
 add_subdirectory(${YAE_freetype_SOURCES} yae_modules/freetype/freetype/VER-2-14-3 SYSTEM)
 
-set(YAE_klvk_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/klvk)
-add_subdirectory(${YAE_klvk_SOURCES} yae_modules/Sunday111/klvk/main/klvk SYSTEM)
+set(YAE_klvk_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/modules/klvk)
+add_subdirectory(${YAE_klvk_SOURCES} yae_modules/Sunday111/klvk/main/modules/klvk SYSTEM)
 
 set(YAE_keke_klvk_SOURCES modules/keke_klvk)
 add_subdirectory(${YAE_keke_klvk_SOURCES} yae_modules/modules/keke_klvk SYSTEM)
