@@ -58,7 +58,7 @@ The CLI reads saved files. Use revision checks when applying changes. [AGENTS.md
 
 ## Create a game
 
-Generate an independent project in a new directory outside this checkout. Choose `2d`, `3d` or `hybrid`. The example creates a fresh workspace for the game. Skip `yae workspace create` if using an existing workspace.
+Generate an independent project in a new directory outside this checkout. Choose `2d`, `3d` or `hybrid`. The example creates a fresh workspace for the game. For an existing workspace, replace the creation command with `(cd "$workspace" && yae workspace add ./beacon && yae workspace use beacon)`.
 
 ```sh
 workspace="$HOME/games/beacon-workspace"

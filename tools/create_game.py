@@ -156,6 +156,9 @@ the parent workspace once if it does not already have `yae_workspace.json`.
 yae workspace create .. --project_dir .
 ```
 
+If the parent already contains a workspace, run `yae workspace add .` and then
+`yae workspace use {root.name}` from this new directory instead of creating a workspace.
+
 Run `yae lock` once for a new project to pin the dependencies in `yae.lock.json`.
 Use the committed lockfile for subsequent builds.
 
