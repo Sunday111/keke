@@ -103,28 +103,29 @@ def graphics_loaders(backends):
     return loaders
 
 
-def install_notices(build, root, backends):
-    cache = dict(re.findall(r"^(\w+):\w+=(.+)$", (build / "CMakeCache.txt").read_text(), re.M))
-    repositories = Path(cache["YAE_CLONED_REPOSITORIES_DIR"])
-    source = Path(cache["CMAKE_HOME_DIRECTORY"])
-    cmake = (source / "CMakeLists.txt").read_text()
-    # YAE emits a separate conditional block for each optional checkout,
-    # even when the project has disabled the fetch.
-    repos = set()
-    for block in cmake.split("\n\n"):
-        guard = re.match(r"if\(KLVK_ENABLE_(VULKAN|OPENGL)\)", block.lstrip())
-        if guard and guard[1].lower() not in backends:
-            continue
-        repos.update(re.findall(r"\$\{YAE_CLONED_REPOSITORIES_DIR\}/([\w.-]+/[\w.-]+/[\w.-]+)", block))
-    for name in sorted(repos):
-        checkout = repositories / name
+def install_notices(build, root):
+    mapping = build / "yae-repositories.json"
+    if not mapping.is_file():
+        raise ValueError(f"Missing {mapping}. Run yae configure and rebuild the player.")
+    repositories = json.loads(mapping.read_text(encoding="utf-8"))
+    if not isinstance(repositories, dict) or not repositories:
+        raise ValueError(f"Expected a non-empty repository map in {mapping}")
+    for name, location in sorted(repositories.items()):
+        # A logical repository name becomes a relative path in the package.
+        parts = name.split("/")
+        if len(parts) != 3 or any(part in ("", ".", "..") for part in parts) or "\\" in name or "\0" in name:
+            raise ValueError(f"Invalid repository name in {mapping}: {name!r}")
+        if not isinstance(location, str) or not Path(location).is_absolute():
+            raise ValueError(f"Expected an absolute checkout path for {name} in {mapping}")
+        checkout = Path(location)
+        target = root / "licenses" / name
         for path in checkout.iterdir():
             if path.is_file() and path.stem.upper() in {"LICENSE", "COPYING", "NOTICE"}:
-                target = root / "licenses" / name
                 target.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(path, target)
         if (checkout / "docs/FTL.TXT").is_file():
-            shutil.copy2(checkout / "docs/FTL.TXT", root / "licenses" / name)
+            target.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(checkout / "docs/FTL.TXT", target)
 
 
 def install_content(build, root, slug):
@@ -231,7 +232,7 @@ def package(slug, build, destination):
         subprocess.run([cli, "validate", "--project", scene], check=True)
         subprocess.run([cli, "asset", "validate", "--project", scene], check=True)
         needed = install_runtime(player, root, work)
-        install_notices(build, root, backends)
+        install_notices(build, root)
         launcher(root, slug)
         manifest = dict(version=1, target="linux-x86_64", entrypoint=slug, host_libraries=needed,
                         scene=scene.relative_to(root).as_posix(), files=inventory(root))

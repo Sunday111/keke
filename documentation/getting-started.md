@@ -2,6 +2,16 @@
 
 The desktop build targets Linux x86-64. Install [YAE](https://github.com/Sunday111/yae), uv, a recent Clang with C++23 explicit object parameters, CMake, Ninja and Python 3.12+. Install the Wayland and X11 development packages for GLFW, pkg-config and the FFmpeg development libraries. Both rendering APIs are enabled by default. OpenGL builds need OpenGL development headers. YAE fetches the Vulkan headers for Vulkan builds. See [backend selection](visuals.md#graphics-settings) to build with just one API. See the [Linux build](../.github/workflows/tests.yml) for the package list.
 
+## Workspace setup
+
+Place the Keke checkout in a dedicated parent directory. If the parent already contains `yae_workspace.json`, use that workspace. Otherwise run this once from the Keke checkout.
+
+```sh
+yae workspace create .. --project_dir .
+```
+
+Build Keke with its committed `yae.lock.json`. Run `yae lock` when setting up a new project or deliberately changing dependency pins. Review changes to the lockfile alongside the project manifests and generated CMake files.
+
 ## Start with Drift Orchard
 
 From the engine root, build the separate player first so **Run** can find it beside the editor.
@@ -48,11 +58,14 @@ The CLI reads saved files. Use revision checks when applying changes. [AGENTS.md
 
 ## Create a game
 
-Generate an independent project in a new directory outside this checkout. Choose `2d`, `3d` or `hybrid`. YAE must be able to resolve the engine reference in the generated package.
+Generate an independent project in a new directory outside this checkout. Choose `2d`, `3d` or `hybrid`. The example creates a fresh workspace for the game. Skip `yae workspace create` if using an existing workspace.
 
 ```sh
-python3 tools/create_game.py beacon --template hybrid --output ../beacon
-cd ../beacon
+workspace="$HOME/games/beacon-workspace"
+python3 tools/create_game.py beacon --template hybrid --output "$workspace/beacon"
+yae workspace create "$workspace" --project_dir "$workspace/beacon"
+cd "$workspace/beacon"
+yae lock
 yae build beacon_cli
 ./build/bin/beacon_cli scenario run tests/scenarios/smoke.json --json
 ```

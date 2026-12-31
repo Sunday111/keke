@@ -14,6 +14,8 @@ python3 tools/package.py --verify "$work/game"
 
 Choose any [example target prefix](examples.md#targets-and-controls) for `game`. Pass `--build DIR` to select a different YAE build directory. Choose a new output path each time. Reconfigure and rebuild the player after changing [backend build options](visuals.md#graphics-settings). The packager compares the configured APIs in `klvk-backends.txt` with the player’s `--built-apis` output. This catches stale binaries after partial rebuilds without opening a graphics device. It rejects an entry scene whose `rendering.json` explicitly selects an omitted backend. Assembly and a clean-environment `--help` launch run in a temporary sibling directory before publication. Build hosts require Python 3.11 or later, CMake, GNU readelf and the configured YAE dependencies.
 
+YAE writes `yae-repositories.json` in the build directory during configuration. The packager collects licences from those enabled repository checkouts, including any stored outside the workspace. Keep them available until the package is complete. If the map is missing or paths have changed, reconfigure the project in its [workspace](getting-started.md#workspace-setup) and rebuild both hosts. The package uses logical repository names for notice directories and does not ship the local checkout map.
+
 ## Distribution
 
 Move the entire output directory, keeping its permissions. Run the top-level launcher. The directory contains the following files.

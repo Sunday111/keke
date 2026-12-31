@@ -18,10 +18,16 @@ jobs:
         with:
           repository: Sunday111/yae
           path: yae
-      - name: Configure and build
-        working-directory: project
+      - name: Create locked workspace
         run: |
-          ../yae/yae configure --cloned_repositories_dir "$GITHUB_WORKSPACE/repos"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE/project"
+          export YAE_DATA_DIR="$GITHUB_WORKSPACE/.yae-data"
+          echo "YAE_DATA_DIR=$YAE_DATA_DIR" >> "$GITHUB_ENV"
+          ./yae/yae workspace create "$GITHUB_WORKSPACE/ws" --project_dir "$GITHUB_WORKSPACE/project" --locked
+      - name: Configure and build
+        working-directory: ws/keke
+        run: |
+          "$GITHUB_WORKSPACE/yae/yae" configure --frozen
           set -- keke_world_tests keke_input_tests keke_spatial_tests keke_scene_tests \
             keke_editor_tests keke_assets_tests keke_render_tests keke_import_tests
           for game in drift_orchard switchyard lantern_vault snake emberwing twinforge; do
@@ -30,11 +36,10 @@ jobs:
             done
           done
           ninja -C build -j 3 "$@"
-          git config --global --add safe.directory "$GITHUB_WORKSPACE/project"
           git diff --exit-code -- '*/CMakeLists.txt'
           python3 tools/check_root_cmake.py
       - name: CPU and offscreen checks
-        working-directory: project
+        working-directory: ws/keke
         run: |
           for suite in world input scene spatial editor assets import render; do
             ./build/bin/keke_${suite}_tests
@@ -47,11 +52,11 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE=1 python3 tools/test_desktop.py --api opengl
       - name: Compare Vulkan and OpenGL examples
         if: github.event_name == 'workflow_dispatch'
-        working-directory: project
+        working-directory: ws/keke
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
-          suite="$GITHUB_WORKSPACE/repos/Sunday111/klvk/main/diagnostics/smoke"
+          suite="$GITHUB_WORKSPACE/ws/deps/klvk/diagnostics/smoke"
           targets=$(python3 -c 'import json,sys; print(*(c["target"] for c in json.load(open(sys.argv[1]))["cases"]))' "$suite/suite.json")
           ninja -C build -j 3 $targets
           for api in vulkan opengl; do
