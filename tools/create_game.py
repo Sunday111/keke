@@ -111,7 +111,6 @@ def populate(root, name, template):
     cpp = cpp.replace("@TRANSFORM@", "Transform2D" if flat else "Transform3D")
     cpp = cpp.replace("@VECTOR@", "V2" if flat else "V3")
     cpp = cpp.replace("@VELOCITY@", "V2{x, y}" if flat else "V3{x, y, 0}")
-    cpp = cpp.replace("@POSITION@", "{source.position.x(), source.position.y()}" if flat else "source.position")
     cpp = cpp.replace("@GAMEPLAY@", gameplay)
     module(root, gameplay, ["keke_game", "keke_world", "keke_scene"], cpp, library=True)
     public = root / "modules" / gameplay / "code/public" / gameplay

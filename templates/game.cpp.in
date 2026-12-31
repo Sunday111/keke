@@ -67,7 +67,7 @@ public:
         {
             auto& object = world_.CreateObject(source.name);
             objects.emplace(source.id, &object);
-            object.AddComponent<@TRANSFORM@>().SetLocalPosition(@POSITION@);
+            object.AddComponent<@TRANSFORM@>().SetLocalPose(source.position, source.rotation, source.scale);
             object.SetEnabled(source.enabled);
             if (source.id == "player") movement_ = &object.AddComponent<Movement>(source.speed);
             if (source.id == "goal") goal_ = &object;

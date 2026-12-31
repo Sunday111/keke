@@ -1,0 +1,108 @@
+#include <algorithm>
+#include <cmath>
+#include <keke_transform/transform.hpp>
+#include <stdexcept>
+
+namespace keke
+{
+using edt::Vec3f;
+std::optional<Basis> Basis::TryInverse() const
+{
+    const auto row_x = y.Cross(z);
+    const auto row_y = z.Cross(x);
+    const auto row_z = x.Cross(y);
+    const float determinant = x.Dot(row_x);
+    if (!std::isfinite(determinant) || std::abs(determinant) <= 1e-7f * x.Length() * y.Length() * z.Length()) return {};
+    return Basis{
+        Vec3f{row_x.x(), row_y.x(), row_z.x()} / determinant,
+        Vec3f{row_x.y(), row_y.y(), row_z.y()} / determinant,
+        Vec3f{row_x.z(), row_y.z(), row_z.z()} / determinant};
+}
+Basis Basis::Inverse() const
+{
+    if (const auto inverse = TryInverse()) return *inverse;
+    throw std::invalid_argument("Cannot invert a singular parent transform");
+}
+
+LocalPose RelativePose(const TransformFrame& parent, const TransformFrame& child)
+{
+    const auto inverse = parent.Axes().Inverse();
+    TransformFrame local{
+        inverse.Vector(child.position - parent.position),
+        inverse.Vector(child.x),
+        inverse.Vector(child.y),
+        inverse.Vector(child.z)};
+    Vec3f scale{local.x.Length(), local.y.Length(), local.z.Length()};
+    if (!(scale.Min() > 0) || !std::isfinite(scale.Max()) || !std::isfinite(local.position.SquaredLength()))
+        throw std::invalid_argument("Cannot decompose degenerate local pose");
+    if (local.x.Dot(local.y.Cross(local.z)) < 0) scale.x() = -scale.x();
+    local.x /= scale.x();
+    local.y /= scale.y();
+    local.z /= scale.z();
+    if (std::max({std::abs(local.x.Dot(local.y)), std::abs(local.y.Dot(local.z)), std::abs(local.x.Dot(local.z))}) >
+        1e-5f)
+        throw std::invalid_argument("KeepWorld would require shear");
+    return {local, scale};
+}
+
+Basis Basis::Planar(float radians)
+{
+    if (!std::isfinite(radians)) throw std::invalid_argument("Invalid angle");
+    const float c = std::cos(radians), s = std::sin(radians);
+    return {{c, s, 0}, {-s, c, 0}, {0, 0, 1}};
+}
+
+Basis Basis::Rotation(Quaternion rotation)
+{
+    float norm = rotation.xyz.SquaredLength() + rotation.w * rotation.w;
+    if (!(norm > 0) || !std::isfinite(norm)) throw std::invalid_argument("Invalid quaternion");
+    auto rotate = [&](Vec3f v)
+    {
+        return v + rotation.xyz.Cross(rotation.xyz.Cross(v) + rotation.w * v) * (2.f / norm);
+    };
+    return {rotate(Vec3f::AxisX()), rotate(Vec3f::AxisY()), rotate(Vec3f::AxisZ())};
+}
+
+Quaternion Quaternion::Normalized() const
+{
+    const float length = std::sqrt(xyz.SquaredLength() + w * w);
+    if (!std::isfinite(length) || length < 1e-12f) throw std::invalid_argument("Invalid quaternion");
+    const float sign = w < 0 ? -1.f : 1.f;
+    const float factor = std::abs(length - 1.f) < 1e-7f ? sign : sign / length;
+    return {xyz * factor, w * factor};
+}
+
+Quaternion Quaternion::FromEuler(Vec3f radians)
+{
+    const auto a = radians * .5f;
+    const float cx = std::cos(a.x()), cy = std::cos(a.y()), cz = std::cos(a.z());
+    const float sx = std::sin(a.x()), sy = std::sin(a.y()), sz = std::sin(a.z());
+    return Quaternion{
+        {sx * cy * cz - cx * sy * sz, cx * sy * cz + sx * cy * sz, cx * cy * sz - sx * sy * cz},
+        cx * cy * cz + sx * sy * sz}
+        .Normalized();
+}
+
+Vec3f Quaternion::Euler() const
+{
+    const auto axes = Basis::Rotation(*this);
+    const float horizontal = std::hypot(axes.x.x(), axes.x.y());
+    if (horizontal < 1.e-6f) return {0, std::atan2(-axes.x.z(), horizontal), std::atan2(-axes.y.x(), axes.y.y())};
+    return {
+        std::atan2(axes.y.z(), axes.z.z()),
+        std::atan2(-axes.x.z(), horizontal),
+        std::atan2(axes.x.y(), axes.x.x())};
+}
+
+Quaternion LocalPose::Rotation() const
+{
+    const auto& [position, x, y, z] = basis;
+    const float trace = x.x() + y.y() + z.z();
+    if (trace > 0) return Quaternion{{y.z() - z.y(), z.x() - x.z(), x.y() - y.x()}, 1 + trace}.Normalized();
+    if (x.x() >= y.y() && x.x() >= z.z())
+        return Quaternion{{1 + x.x() - y.y() - z.z(), x.y() + y.x(), x.z() + z.x()}, y.z() - z.y()}.Normalized();
+    if (y.y() >= z.z())
+        return Quaternion{{x.y() + y.x(), 1 + y.y() - x.x() - z.z(), y.z() + z.y()}, z.x() - x.z()}.Normalized();
+    return Quaternion{{x.z() + z.x(), y.z() + z.y(), 1 + z.z() - x.x() - y.y()}, x.y() - y.x()}.Normalized();
+}
+}  // namespace keke

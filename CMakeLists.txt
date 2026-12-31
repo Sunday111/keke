@@ -131,6 +131,9 @@ add_subdirectory(${YAE_keke_assets_SOURCES} yae_modules/modules/keke_assets SYST
 set(YAE_keke_assets_tests_SOURCES development/keke_assets_tests)
 add_subdirectory(${YAE_keke_assets_tests_SOURCES} yae_modules/development/keke_assets_tests SYSTEM)
 
+set(YAE_keke_transform_SOURCES modules/keke_transform)
+add_subdirectory(${YAE_keke_transform_SOURCES} yae_modules/modules/keke_transform SYSTEM)
+
 set(YAE_keke_world_SOURCES modules/keke_world)
 add_subdirectory(${YAE_keke_world_SOURCES} yae_modules/modules/keke_world SYSTEM)
 
@@ -529,6 +532,9 @@ if(TARGET yae_reconcile_staging AND TARGET keke_assets)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_assets_tests)
     add_dependencies(keke_assets_tests yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_transform)
+    add_dependencies(keke_transform yae_reconcile_staging)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_world)
     add_dependencies(keke_world yae_reconcile_staging)

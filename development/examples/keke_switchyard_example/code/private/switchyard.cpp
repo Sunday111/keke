@@ -20,7 +20,7 @@ public:
             GameObject& object = data.parent.empty() ? world_.CreateObject(data.name)
                                                      : self(*definitions.at(data.parent)).CreateChild(data.name);
             object.SetEnabled(data.enabled);
-            object.AddComponent<Transform3D>().SetLocalPosition(data.position);
+            object.AddComponent<Transform3D>().SetLocalPose(data.position, data.rotation, data.scale);
             objects.emplace(data.id, &object);
             return object;
         };

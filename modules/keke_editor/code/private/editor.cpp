@@ -40,7 +40,7 @@ struct Row
 {
     size_t index;
     size_t depth;
-    V3 position;
+    TransformFrame frame;
     bool active;
 };
 
@@ -50,6 +50,7 @@ struct Gesture
     V2 start;
     V3 local;
     V3 world;
+    Basis parent_inverse;
     bool sprite;
 };
 
@@ -158,7 +159,8 @@ struct Editor::State
             indices.emplace(object.id, i);
             children[object.parent].push_back(i);
         }
-        auto visit = [&](auto& self, const std::string& parent, size_t depth, V3 world, bool enabled) -> void
+        auto visit =
+            [&](auto& self, const std::string& parent, size_t depth, TransformFrame world, bool enabled) -> void
         {
             auto found = children.find(parent);
             if (found == children.end()) return;
@@ -166,7 +168,7 @@ struct Editor::State
             {
                 auto& object = scene.objects[index];
                 auto active = enabled && object.enabled;
-                auto position = world + object.position;
+                auto position = world.Compose(object.LocalFrame());
                 rows.push_back({index, depth, position, active});
                 self(self, object.id, depth + 1, position, active);
             }
@@ -611,6 +613,25 @@ struct Editor::State
             Edit(object.position.x(), ui.Drag("Local X", object.position.x(), .025f));
             Edit(object.position.y(), ui.Drag("Local Y", object.position.y(), .025f));
             Edit(object.position.z(), ui.Drag("Local Z", object.position.z(), .025f));
+            if (ui.Header("Local rotation and scale", false))
+            {
+                auto angles = object.rotation.Euler();
+                for (std::size_t axis = 0; axis < 3; ++axis)
+                {
+                    const auto change = ui.Drag(
+                        std::array{"Rotate X (rad)", "Rotate Y (rad)", "Rotate Z (rad)"}[axis],
+                        angles[axis],
+                        .01f);
+                    Edit(angles[axis], change);
+                    if (change.changed || change.cancelled) object.rotation = Quaternion::FromEuler(angles);
+                    Edit(
+                        object.scale[axis],
+                        ui.Drag(
+                            std::array{"Local scale X", "Local scale Y", "Local scale Z"}[axis],
+                            object.scale[axis],
+                            .01f));
+                }
+            }
             auto pos = WorldPosition(scene, object);
             ui.Text(
                 std::format("World   {:.2f}   {:.2f}   {:.2f}", pos.x(), pos.y(), pos.z()),
@@ -898,21 +919,22 @@ struct Editor::State
                 auto& visual = *item.visual;
                 if (flat)
                 {
-                    auto d = (canvas_cursor - spritePoint(row.position)) / (sprites ? camera.Zoom() : 1.f);
-                    const float c = std::cos(visual.rotation), s = std::sin(visual.rotation);
-                    if (std::abs(c * d.x() - s * d.y()) <= 40.f * visual.scale.x() &&
-                        std::abs(s * d.x() + c * d.y()) <= 40.f * visual.scale.y() &&
+                    auto d = (canvas_cursor - spritePoint(row.frame.position)) / (sprites ? camera.Zoom() : 1.f);
+                    const auto inverse = SceneSprite(row.frame, visual).Model().TryInverse();
+                    if (!inverse) continue;
+                    const auto unit = inverse->Vector({d, 0});
+                    if (std::abs(unit.x()) <= .5f && std::abs(unit.y()) <= .5f &&
                         (!sprite_hit || row.index > sprite_hit->index))
                         sprite_hit = row;
                 }
                 else
                 {
-                    boxes.push_back({row.position, visual.scale, visual.tint, visual.rotation});
+                    boxes.push_back(SceneMesh(row.frame, visual));
                     box_rows.push_back(row);
                 }
             }
-            auto pixel = flat ? std::optional{projection.ProjectSprite(spritePoint(row.position))}
-                              : projection.Project(row.position);
+            auto pixel = flat ? std::optional{projection.ProjectSprite(spritePoint(row.frame.position))}
+                              : projection.Project(row.frame.position);
             if (!pixel) continue;
             const bool chosen = item.id == selection;
             float radius = ui.Scale() * (chosen ? 8.f : 3.f);
@@ -941,7 +963,12 @@ struct Editor::State
             {
                 auto& item = scene.objects[hit->index];
                 selection = item.id;
-                move = Gesture{item.id, mouse, item.position, hit->position, inSpriteSpace(item)};
+                const auto parent = item.parent.empty() ? TransformFrame{}
+                                                        : WorldFrame(scene, scene.objects.at(indices.at(item.parent)));
+                if (auto inverse = parent.Axes().TryInverse())
+                    move = Gesture{item.id, mouse, item.position, hit->frame.position, *inverse, inSpriteSpace(item)};
+                else
+                    Notify("Cannot drag under a singular parent", true);
             }
         }
         if (move)
@@ -969,6 +996,7 @@ struct Editor::State
                         };
                         displacement = p(mouse) - p(move->start);
                     }
+                    displacement = move->parent_inverse.Vector(displacement);
                     auto value = move->local + displacement;
                     if (snap)
                         for (unsigned axis = 0; axis < 3; ++axis)

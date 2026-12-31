@@ -51,7 +51,7 @@ std::vector<Circuit> Circuits(const Scene& scene, const Object& room, unsigned i
         for (const auto& lens : scene.objects)
         {
             if (lens.parent != lamp.id || !lens.properties.contains("azure")) continue;
-            const auto source = p + XY(lamp.position + lens.position);
+            const auto source = XY(room.LocalFrame().Compose(lamp.LocalFrame()).Compose(lens.LocalFrame()).position);
             const bool azure = lens.properties.at("azure") > .5f;
             const auto target = index == 2 ? V2{9, 4.7f} : V2{11.7f, azure ? 1.4f : -1.4f};
             result.push_back(
@@ -211,7 +211,9 @@ public:
             auto& root = world_.CreateObject(source.name);
             if (std::abs(source.position.z()) > 1.e-5f)
                 throw std::invalid_argument("Lantern Vault requires " + source.id + " on the ground plane");
-            root.AddComponent<Transform3D>().SetLocalPosition(source.position);
+            if (source.rotation.xyz.SquaredLength() > 1.e-10f || (source.scale - V3{1, 1, 1}).SquaredLength() > 1.e-10f)
+                throw std::invalid_argument("Lantern Vault chambers require axis-aligned walls and unit scale");
+            root.AddComponent<Transform3D>().SetLocalPose(source.position, source.rotation, source.scale);
             auto& room = root.AddComponent<Room>();
             rooms_[i] = &room;
             room.origin = XY(source.position);
@@ -227,7 +229,7 @@ public:
                 if (item.parent != source.id || !item.properties.contains("orientation")) continue;
                 if (room.mirrors.size() >= 2) throw std::invalid_argument("At most two mirrors per chamber");
                 auto& stand = root.CreateChild(item.name);
-                stand.AddComponent<Transform3D>().SetLocalPosition(item.position);
+                stand.AddComponent<Transform3D>().SetLocalPose(item.position, item.rotation, item.scale);
                 stand.SetEnabled(item.enabled);
                 auto& mirror = stand.AddComponent<Reflector>();
                 mirror.surface = &stand.CreateChild("Silvered surface").AddComponent<Transform3D>();

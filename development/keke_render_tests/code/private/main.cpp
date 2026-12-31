@@ -49,6 +49,14 @@ void CheckVisuals(Frame& frame, const fs::path& root)
         badge.center == V2{320, 600} && badge.size == V2{160, 80} && badge.angle < 0.f,
         "Incorrect sprite transform");
     Require(frame.boxes.back().center == V3{-4, 0, 0} && frame.boxes.back().yaw > 0.f, "Incorrect mesh transform");
+    group.scale = {2, 3, 1};
+    group.rotation = {{0, 0, 1}, 1};
+    Frame transformed;
+    AppendVisuals(transformed, scene, root);
+    const auto& rotated = transformed.sprites.front();
+    Require((rotated.center - SpritePosition({16, -8, 0})).Length() < .001f, "Parent rotation lost");
+    Require(std::abs(rotated.Model().x.y() + 320.f * std::cos(.5f)) < .001f, "Sprite axes lost");
+    Require((transformed.boxes.front().center - V3{7, -8, 0}).Length() < .001f, "Mesh position lost");
     for (const char* rejected : {"../image.ppm", "/root.png", "mesh.obj", "icons/./file.png"})
     {
         sprite.visual->asset = rejected;

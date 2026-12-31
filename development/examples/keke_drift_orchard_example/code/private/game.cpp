@@ -46,7 +46,7 @@ struct Session
             objects.emplace(item.id, &object);
             object.SetEnabled(item.enabled);
             auto& transform = object.AddComponent<Transform2D>();
-            transform.SetLocalPosition({item.position.x(), item.position.y()});
+            transform.SetLocalPose(item.position, item.rotation, item.scale);
             if (item.id == "orchard")
             {
                 round = &object.AddComponent<Round>();
@@ -87,7 +87,7 @@ struct Session
         {
             auto& pose = fruit->Owner().GetComponent<Transform2D>();
             fruit->anchor = ClampPosition(pose.WorldPosition());
-            pose.TranslateLocal(fruit->anchor - pose.WorldPosition());
+            pose.TranslateWorld(fruit->anchor - pose.WorldPosition());
         }
         if (mode == GameMode::Preview)
             world.PreparePreview();

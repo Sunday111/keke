@@ -2,7 +2,9 @@
 
 Select an object in **Hierarchy**. In **Inspector**, choose **+ Sprite** for a rectangle or **+ Mesh** for a box. Edit the scale, rotation and colour. To use an asset instead of the built-in shape, select an image or OBJ in **Content** and use **Assign to selected**. Save the scene to retain the change.
 
-An object owns at most one visual. Use a child object for a second visual or an offset. Each child inherits its parent's translation and effective enabled state. Scale, tint and rotation affect only the visual on that object. They have no effect on collision or native movement.
+An object owns at most one visual. Use a child object for a second visual or an offset. Children inherit the parent’s position, rotation, scale and effective enabled state. Use **Transform → Local rotation and scale** for the entire subtree. The Inspector shows rotation in radians about X, Y and Z. Sprites must remain in the XY plane. The Sprite and Mesh sections control only the artwork. Gameplay code owns collision shapes.
+
+Authored objects accept a local `rotation` quaternion in `[x,y,z,w]` order and `scale` in `[x,y,z]` order. Both default to identity. For example, `"rotation":[0,0,1,1]` turns a group a quarter turn about Z after normalisation. The engine applies scale, then rotation, then translation. Keep world pose rejects singular parents and changes that would require local shear. Disable it to preserve the child’s local fields instead.
 
 ## Data and coordinates
 

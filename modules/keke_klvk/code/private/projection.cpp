@@ -10,22 +10,17 @@ constexpr float kNear = 0.05f;
 constexpr float kFar = 1000.f;
 constexpr float kTanHalfFov = 0.57735026919f;
 
-V3 Rotate(V3 value, float angle)
-{
-    const float c = std::cos(angle);
-    const float s = std::sin(angle);
-    return {value.x() * c - value.y() * s, value.x() * s + value.y() * c, value.z()};
-}
-
 bool Intersect(const Box& box, V3 eye, V3 ray, float minimum, float& maximum)
 {
-    const V3 p = Rotate(eye - box.center, -box.yaw);
-    const V3 d = Rotate(ray, -box.yaw);
+    const auto inverse = box.Model().TryInverse();
+    if (!inverse) return false;
+    const V3 p = inverse->Vector(eye - box.center);
+    const V3 d = inverse->Vector(ray);
     float t = minimum;
     float end = maximum;
     for (std::size_t axis = 0; axis != 3; ++axis)
     {
-        const float half = 0.5f * std::abs(box.size[axis]);
+        constexpr float half = 0.5f;
         if (std::abs(d[axis]) < 1.e-7f)
         {
             if (std::abs(p[axis]) > half) return false;

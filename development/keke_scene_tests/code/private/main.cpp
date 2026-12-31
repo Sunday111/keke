@@ -139,6 +139,51 @@ void TestGraph()
     Reject([&] { Validate(scene); });
 }
 
+void TestTransforms(const std::filesystem::path& path)
+{
+    auto scene = SceneFromJson(Json::parse(R"({
+        "name":"Gallery","objects":[
+        {"id":"lens","name":"Lens","parent":"lamp","position":[1,0,0]},
+        {"id":"lamp","name":"Lamp","parent":"a","position":[2,0,0]},
+        {"id":"a","name":"A","position":[10,0,0],"scale":[2,3,1],"rotation":[0,0,1,1]},
+        {"id":"b","name":"B","position":[30,0,0],"rotation":[1,0,0,1]}]
+    })"));
+    auto check = [](const TransformFrame& a, const TransformFrame& b)
+    {
+        Check(
+            (a.position - b.position).Length() < 1.e-4f && (a.x - b.x).Length() < 1.e-4f &&
+            (a.y - b.y).Length() < 1.e-4f && (a.z - b.z).Length() < 1.e-4f);
+    };
+    const auto before = WorldFrame(scene, scene.objects[0]);
+    Check(Near(before.position.x(), 10) && Near(before.position.y(), 6));
+    check(before, ResolveHierarchy(scene).front().frame);
+    Reparent(scene, "lamp", "b");
+    check(before, WorldFrame(scene, scene.objects[0]));
+    SaveScene(path, scene);
+    auto loaded = LoadScene(path);
+    check(before, ResolveHierarchy(loaded).front().frame);
+    Check(SceneDocument(scene) == SceneDocument(loaded));
+    Reject([&] { SetObjectField(scene.objects[1], "rotation", Json::array({0, 0, 0, 0})); });
+    scene.objects[2].scale = {0, 1, 1};
+    auto original = SceneDocument(scene);
+    Reject([&] { Reparent(scene, "lamp", "a"); });
+    Check(original == SceneDocument(scene));
+    scene.objects[2].scale = {1, 2, 1};
+    scene.objects[2].rotation = Quaternion::FromEuler({0, 0, .7f});
+    original = SceneDocument(scene);
+    Reject([&] { Reparent(scene, "lamp", "a"); });
+    Check(original == SceneDocument(scene));
+    Reparent(scene, "lamp", "a", false);
+    Check(scene.objects[1].parent == "a");
+    for (auto angles : {V3{3.14f, 0, 0}, V3{0, 3.14f, 0}, V3{0, 0, 3.14f}, V3{.3f, .4f, .5f}})
+    {
+        const auto basis = Basis::Rotation(Quaternion::FromEuler(angles));
+        const auto pose = TransformFrame::From({1, 2, 3}, basis.Scaled({-1, 2, 3}));
+        const auto local = RelativePose({}, pose);
+        check(pose, TransformFrame::From(local.basis.position, Basis::Rotation(local.Rotation()).Scaled(local.scale)));
+    }
+}
+
 void TestFiles(const std::filesystem::path& path)
 {
     std::ofstream(path) << R"({"name":"A","objects":[]})";
@@ -400,6 +445,7 @@ int main()
     Fixture fixture;
     TestSchema(fixture.directory + "/schema.json");
     TestGraph();
+    TestTransforms(fixture.directory + "/poses.json");
     TestFiles(fixture.directory + "/scene.json");
     TestPrefabFields(fixture.directory + "/fields.json");
     TestVariantFields(fixture.directory + "/variant.json");

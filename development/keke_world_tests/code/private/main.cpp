@@ -150,6 +150,21 @@ void TestLantern()
     Check(!world.Find(lens_id) && !world.Find(pose_id));
 }
 
+void TestWorldMovement()
+{
+    World world;
+    auto& parent = world.CreateObject("Parent");
+    auto& pose = parent.AddComponent<Transform2D>();
+    pose.SetLocalPose({2, 1, 0}, {{0, 0, 1}, 1}, {2, 3, 1});
+    auto& child = parent.CreateChild("Child").AddComponent<Transform2D>();
+    child.SetLocalPosition({1, 0});
+    Near(child.WorldPosition().y(), 3);
+    child.TranslateWorld({3, 2});
+    Near(child.WorldPosition().x(), 5);
+    Near(child.WorldPosition().y(), 5);
+    Reject([&] { child.SetLocalPose({}, {{1, 0, 0}, 1}, {1, 1, 1}); });
+}
+
 void TestSpatialGroups()
 {
     World world;
@@ -324,6 +339,7 @@ int main()
     {
         TestDrift();
         TestLantern();
+        TestWorldMovement();
         TestSpatialGroups();
         TestHandles();
         TestDeferred();
