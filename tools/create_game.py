@@ -55,6 +55,7 @@ def copy_skills(root, name, scene):
         "## Mandatory reading",
         "",
         "Run commands from the project root. Save changes in the source scene, outside build/bin/content.",
+        "Follow README.md for first-time workspace setup. Keep yae.lock.json under version control.",
         "Set these shell variables before using the skills.",
         "",
         "```sh",
@@ -148,7 +149,24 @@ def populate(root, name, template):
 Move with WASD to reach the gold beacon. The gameplay component lives in
 `modules/{gameplay}/code/private/game.cpp`. Edit Player speed in the scene inspector.\nThe Beacon child has a Spinner component with an editable angular speed in radians per second.
 
-Run from this directory with YAE and the Keke build prerequisites installed.
+Install YAE and the Keke build prerequisites. From this project directory, initialise
+the parent workspace once if it does not already have `yae_workspace.json`.
+
+```sh
+yae workspace create .. --project_dir .
+```
+
+If the parent already contains a workspace, run `yae workspace add .` and then
+`yae workspace use "$(basename "$PWD")"` from this new directory instead of creating a workspace.
+
+Run `yae lock` once for a new project to pin the dependencies in `yae.lock.json`.
+Use the committed lockfile for subsequent builds.
+
+```sh
+yae lock
+```
+
+Build and run from this directory.
 
 ```sh
 yae build
@@ -160,7 +178,7 @@ yae run {name}_player
 
 Save edits to `{scene}`. The editor's Project Settings panel saves rendering preferences
 to `{rendering}`. Rebuild to stage these files for the standalone player.
-Commit your generated CMake files alongside the YAE manifests.
+Commit `yae.lock.json` and the generated CMake files alongside the YAE manifests.
 """)
 
 

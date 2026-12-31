@@ -5,7 +5,7 @@ description: Assemble, verify and smoke-test a relocatable Keke Linux x86-64 pla
 
 # Package a trusted player build
 
-Use `SLUG` from the project map. Check the source scene and build both hosts so YAE stages the current assets. Package into a fresh destination.
+Use `SLUG` from the project map. Check the source scene and build both hosts so YAE stages the current assets. Package into a fresh destination. The build's `yae-repositories.json` maps each enabled repository to its checkout for licence collection. If the map is missing, run `yae configure` in the workspace and rebuild. Keep all mapped checkouts available until packaging finishes.
 
 ```sh
 yae build "${SLUG}_cli"

@@ -4,6 +4,8 @@
 
 Use the YAE project root for commands. Edit source content under `development/examples/`. The staged copies under `build/bin/content/` can be overwritten by a build. A CLI reads saved files and cannot see unsaved editor state. Only build and run trusted game code.
 
+Follow [workspace setup](documentation/getting-started.md#workspace-setup) for a fresh checkout. Use the committed `yae.lock.json` for ordinary builds.
+
 For the skill examples, choose the relevant game and scenario. This setup targets Drift Orchard.
 
 ```sh
