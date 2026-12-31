@@ -73,10 +73,10 @@ A recorded run can supply its own rendering settings. Command-line overrides tak
 
 ```sh
 scene=development/examples/keke_drift_orchard_example/content/keke_drift_orchard_example/scene.json
-./build/bin/keke_drift_orchard_example_editor --project "$scene" --klvk run --safe-graphics
-./build/bin/keke_drift_orchard_example_player --project "$scene" --klvk graphics --api opengl --json
-./build/bin/keke_drift_orchard_example_cli capture --project "$scene" --api opengl --output frame.png --json
-./build/bin/keke_drift_orchard_example_player --project "$scene" --klvk run --api vulkan --features compute=disabled
+../build/bin/keke_drift_orchard_example_editor --project "$scene" --klvk run --safe-graphics
+../build/bin/keke_drift_orchard_example_player --project "$scene" --klvk graphics --api opengl --json
+../build/bin/keke_drift_orchard_example_cli capture --project "$scene" --api opengl --output frame.png --json
+../build/bin/keke_drift_orchard_example_player --project "$scene" --klvk run --api vulkan --features compute=disabled
 ```
 
 ## Native use
@@ -91,8 +91,8 @@ The capture test checks projection, depth, texture orientation, blended instance
 
 ```sh
 yae build keke_render_tests
-./build/bin/keke_render_tests --api vulkan
-./build/bin/keke_render_tests --api opengl
+../build/bin/keke_render_tests --api vulkan
+../build/bin/keke_render_tests --api opengl
 ```
 
-Omit `--api` for automatic selection. Add `--capture check.png` to retain the image for inspection. Choose a fresh filename. To exercise Mesa software OpenGL explicitly, run `LIBGL_ALWAYS_SOFTWARE=1 ./build/bin/keke_render_tests --api opengl`.
+Omit `--api` for automatic selection. Add `--capture check.png` to retain the image for inspection. Choose a fresh filename. To exercise Mesa software OpenGL explicitly, run `LIBGL_ALWAYS_SOFTWARE=1 ../build/bin/keke_render_tests --api opengl`.

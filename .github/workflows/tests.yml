@@ -35,16 +35,16 @@ jobs:
               set -- "$@" "keke_${game}_example_${host}"
             done
           done
-          ninja -C build -j 3 "$@"
+          ninja -C ../build -j 3 "$@"
           git diff --exit-code -- '*/CMakeLists.txt'
           python3 tools/check_root_cmake.py
       - name: CPU and offscreen checks
         working-directory: ws/keke
         run: |
           for suite in world input scene spatial editor assets import render; do
-            ./build/bin/keke_${suite}_tests
+            ../build/bin/keke_${suite}_tests
           done
-          LIBGL_ALWAYS_SOFTWARE=1 ./build/bin/keke_render_tests --api opengl
+          LIBGL_ALWAYS_SOFTWARE=1 ../build/bin/keke_render_tests --api opengl
           python3 tools/test_create_game.py
           python3 tools/test_cli.py
           LIBGL_ALWAYS_SOFTWARE=1 python3 tools/test_graphics.py
@@ -58,9 +58,9 @@ jobs:
         run: |
           suite="$GITHUB_WORKSPACE/ws/deps/klvk/diagnostics/smoke"
           targets=$(python3 -c 'import json,sys; print(*(c["target"] for c in json.load(open(sys.argv[1]))["cases"]))' "$suite/suite.json")
-          ninja -C build -j 3 $targets
+          ninja -C ../build -j 3 $targets
           for api in vulkan opengl; do
-            python3 "$suite/smoke_test.py" capture --project-dir . --bin-dir build/bin --api "$api" --output "$RUNNER_TEMP/$api"
+            python3 "$suite/smoke_test.py" capture --project-dir . --bin-dir ../build/bin --api "$api" --output "$RUNNER_TEMP/$api"
           done
           python3 "$suite/smoke_test.py" compare --cross-api --baseline "$RUNNER_TEMP/vulkan" --candidate "$RUNNER_TEMP/opengl" --diff-output "$RUNNER_TEMP/diff"
       - uses: actions/upload-artifact@v4

@@ -17,4 +17,4 @@ For an intended import, pass `asset import PATH --expect-revision REV`. For a mo
 - For OBJ input, inspect `keke::ParseObj` errors by source line. Check vertex, normal and UV indices separately, preserve UV seams and triangulate troublesome polygons in the source. Confirm orientation, scale and bounds against the intended placement.
 - For textures, check format, dimensions and alpha. Use klvk_image for PNG, JPEG and binary P6 PPM files. Work on the original file only when the change is intentional.
 
-Rebuild the selected player with `yae build "${SLUG}_player"` and verify the matching file under `build/bin/content/`. Capture an offscreen frame using the new asset. A passing CPU scenario alone cannot prove that the renderer found the file. In the engine repository run `yae run keke_import_tests` after importer changes.
+Rebuild the selected player with `yae build "${SLUG}_player"` and verify the matching file under `../build/bin/content/`. Capture an offscreen frame using the new asset. A passing CPU scenario alone cannot prove that the renderer found the file. In the engine repository run `yae run keke_import_tests` after importer changes.

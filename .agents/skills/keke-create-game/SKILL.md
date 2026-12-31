@@ -15,11 +15,11 @@ cd "$workspace/beacon_walk"
 yae lock
 yae build beacon_walk_cli
 scene=modules/beacon_walk_gameplay/content/beacon_walk/scene.json
-./build/bin/beacon_walk_cli validate --project "$scene" --json
-./build/bin/beacon_walk_cli scenario run tests/scenarios/smoke.json --project "$scene" --json
+../build/bin/beacon_walk_cli validate --project "$scene" --json
+../build/bin/beacon_walk_cli scenario run tests/scenarios/smoke.json --project "$scene" --json
 ```
 
-If the parent contains `yae_workspace.json`, replace the creation command with `(cd "$workspace" && yae workspace add ./beacon_walk && yae workspace use beacon_walk)`. The initial `yae lock` pins the new game's dependencies. Keep `yae.lock.json` and generated CMake files in the project. Use the committed lock for repeat builds.
+If the parent is a compatible workspace without the engine as a member, replace the creation command with `(cd "$workspace" && yae workspace add ./beacon_walk)`. The initial `yae lock` pins the new game's dependencies. Keep `yae.lock.json` and generated CMake files in the project. Use the committed lock for repeat builds.
 
 Expect the starter scenario to reach the beacon with a score of one. Check `game.keke.json` for target names and the source scene. Build the generated player and editor separately. Confirm the gameplay library owns the rule and the three entry points use it. Keep future game changes in this independent tree.
 

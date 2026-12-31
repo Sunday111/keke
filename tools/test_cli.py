@@ -423,7 +423,7 @@ def migrate_assets(bin_dir, temp):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bin", type=Path, default=ROOT / "build/bin", help="Built CLI directory")
+    parser.add_argument("--bin", type=Path, default=ROOT.parent / "build/bin", help="Built CLI directory")
     bin_dir = parser.parse_args().bin.resolve()
     scenarios(bin_dir)
     with tempfile.TemporaryDirectory(prefix="keke-cli-") as folder:

@@ -54,13 +54,13 @@ def copy_skills(root, name, scene):
         "",
         "## Mandatory reading",
         "",
-        "Run commands from the project root. Save changes in the source scene, outside build/bin/content.",
+        "Run commands from the project root. Save changes in the source scene, outside ../build/bin/content.",
         "Follow README.md for first-time workspace setup. Keep yae.lock.json under version control.",
         "Set these shell variables before using the skills.",
         "",
         "```sh",
         f"SLUG={name}",
-        f"GAME=./build/bin/{name}_cli",
+        f"GAME=../build/bin/{name}_cli",
         f"SCENE={scene}",
         "SCENARIO=tests/scenarios/smoke.json",
         "```",
@@ -156,8 +156,8 @@ the parent workspace once if it does not already have `yae_workspace.json`.
 yae workspace create .. --project_dir .
 ```
 
-If the parent already contains a workspace, run `yae workspace add .` and then
-`yae workspace use "$(basename "$PWD")"` from this new directory instead of creating a workspace.
+If the parent is a compatible workspace without the engine as a member, run `yae workspace add .`
+from this new directory instead of creating a workspace.
 
 Run `yae lock` once for a new project to pin the dependencies in `yae.lock.json`.
 Use the committed lockfile for subsequent builds.
