@@ -1,7 +1,9 @@
+#include <fcntl.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <array>
 #include <cerrno>
 #include <clip/command.hpp>
 #include <iostream>
@@ -186,17 +188,52 @@ Json Capture(
     {
         if (result) throw std::system_error(result, std::generic_category(), "Cannot launch player");
     };
+    // Only the sibling player knows its compiled backends and effective project
+    // settings. Include its error in the CLI diagnostic without probing twice.
+    std::array<char, 4096> buffer;
+    std::string diagnostic;
+    diagnostic.reserve(2 * buffer.size());
     check(posix_spawn_file_actions_init(&actions));
+    int channel[2];
+    if (pipe2(channel, O_CLOEXEC) != 0)
+    {
+        const int error = errno;
+        posix_spawn_file_actions_destroy(&actions);
+        throw std::system_error(error, std::generic_category(), "Cannot read player diagnostics");
+    }
     int result = posix_spawn_file_actions_adddup2(&actions, STDERR_FILENO, STDOUT_FILENO);
+    if (!result) result = posix_spawn_file_actions_adddup2(&actions, channel[1], STDERR_FILENO);
     pid_t pid{};
     if (!result) result = posix_spawn(&pid, player.c_str(), &actions, nullptr, argv.data(), environ);
     posix_spawn_file_actions_destroy(&actions);
+    close(channel[1]);
+    // Drain before waiting, retaining only the tail of potentially large driver logs.
+    while (!result)
+    {
+        const auto count = read(channel[0], buffer.data(), buffer.size());
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) break;
+        diagnostic.append(buffer.data(), static_cast<std::size_t>(count));
+        if (diagnostic.size() > buffer.size())
+        {
+            const auto excess = diagnostic.size() - buffer.size();
+            std::cerr.write(diagnostic.data(), static_cast<std::streamsize>(excess));
+            diagnostic.erase(0, excess);
+        }
+    }
+    close(channel[0]);
     check(result);
     int status{};
     while (waitpid(pid, &status, 0) < 0)
         if (errno != EINTR) throw std::system_error(errno, std::generic_category(), "Cannot wait for player");
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0 || !fs::is_regular_file(output) || !fs::file_size(output))
-        throw std::system_error(std::make_error_code(std::errc::io_error), "Offscreen capture failed");
+    {
+        while (!diagnostic.empty() && (diagnostic.back() == '\n' || diagnostic.back() == '\r')) diagnostic.pop_back();
+        throw std::system_error(
+            std::make_error_code(std::errc::io_error),
+            diagnostic.empty() ? "Offscreen capture failed" : "Offscreen capture failed: " + diagnostic);
+    }
+    std::cerr << diagnostic;
     return {{"output", output.string()}, {"frame", ticks}, {"seed", seed}};
 }
 

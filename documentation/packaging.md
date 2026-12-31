@@ -12,7 +12,7 @@ python3 tools/package.py --verify "$work/game"
 "$work/game/$game"
 ```
 
-Choose any [example target prefix](examples.md#targets-and-controls) for `game`. Pass `--build DIR` to select a different YAE build directory. Choose a new output path each time. Assembly and a clean-environment `--help` launch run in a temporary sibling directory before publication. Build hosts require Python 3.11 or later, CMake, GNU readelf and the configured YAE dependencies.
+Choose any [example target prefix](examples.md#targets-and-controls) for `game`. Pass `--build DIR` to select a different YAE build directory. Choose a new output path each time. Reconfigure and rebuild the player after changing [backend build options](visuals.md#graphics-settings). The packager reads the enabled APIs from `klvk-backends.txt` in the build directory. It rejects an entry scene whose `rendering.json` explicitly selects an omitted backend. Assembly and a clean-environment `--help` launch run in a temporary sibling directory before publication. Build hosts require Python 3.11 or later, CMake, GNU readelf and the configured YAE dependencies.
 
 ## Distribution
 
@@ -31,7 +31,7 @@ The package includes the game's dedicated `content/<game>/` directory, including
 
 Target a Linux x86-64 machine with a compatible C++ and system runtime, FFmpeg shared libraries matching the build, a POSIX shell and GNU coreutils. See `host_libraries` in the manifest for direct shared library requirements. The host provides their transitive dependencies. Interactive mode also needs a display.
 
-The player loads graphics libraries at runtime. Check `graphics_loaders` in the manifest and install a compatible driver for the [project settings](visuals.md#graphics-settings). Vulkan uses `libvulkan.so.1`. Desktop OpenGL 4.5 Core uses EGL for offscreen rendering and needs a window-system OpenGL loader for interactive use. A package with automatic selection can run with either backend. Rebuild after changing the source `rendering.json` so the player sees the new settings. The verification command checks inventory, file digests, launch permissions and player runpath. It cannot establish provenance or graphics compatibility.
+The player loads graphics libraries at runtime. Check `graphics_loaders` in the manifest and install a compatible driver for the [project settings](visuals.md#graphics-settings). Vulkan uses `libvulkan.so.1`. Desktop OpenGL 4.5 Core uses EGL for offscreen rendering and needs a window-system OpenGL loader for interactive use. Automatic selection considers only the APIs listed in the package manifest. Rebuild after changing the source `rendering.json` so the player sees the new settings. The verification command checks inventory, file digests, launch permissions and player runpath. It cannot establish provenance or graphics compatibility.
 
 The launcher copies the runtime payload once per build into `${XDG_CACHE_HOME:-$HOME/.cache}/keke/<game>/<fingerprint>/`. This lets klvk write its shader cache and UI settings beside the running binary even on a read-only installation. The user cache needs enough space for a second copy and must permit execution. Use an absolute writable `XDG_CACHE_HOME` to override it. Use absolute paths for captures so they do not end up inside that cache.
 
@@ -51,4 +51,4 @@ chmod -R a-w "$work/Moved game"
 python3 tools/package.py --verify "$work/Moved game"
 ```
 
-To verify both backends, repeat the launch with `--api vulkan` and `--api opengl` after `--klvk run`, using separate capture paths. Inspect the capture for the intended game and check that the installation still verifies. A stale asset requires rebuilding both hosts. A missing shared object requires a matching host runtime. For a missing scene or shader, check the manifest and rebuild from source.
+For a dual-backend package, repeat the launch with `--api vulkan` and `--api opengl` after `--klvk run`, using separate capture paths. Inspect the capture for the intended game and check that the installation still verifies. A stale asset requires rebuilding both hosts. A missing shared object requires a matching host runtime. For a missing scene or shader, check the manifest and rebuild from source.

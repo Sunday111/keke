@@ -1,6 +1,6 @@
 # Getting started
 
-The desktop build targets Linux x86-64. Install [YAE](https://github.com/Sunday111/yae), uv, a recent Clang with C++23 explicit object parameters, CMake, Ninja and Python 3.12+. The klvk build needs Vulkan and OpenGL development headers, the Wayland and X11 development packages for GLFW, pkg-config and the FFmpeg development libraries. See the [Linux build](../.github/workflows/tests.yml) for the package list.
+The desktop build targets Linux x86-64. Install [YAE](https://github.com/Sunday111/yae), uv, a recent Clang with C++23 explicit object parameters, CMake, Ninja and Python 3.12+. Install the Wayland and X11 development packages for GLFW, pkg-config and the FFmpeg development libraries. Both rendering APIs are enabled by default. OpenGL builds need OpenGL development headers. YAE fetches the Vulkan headers for Vulkan builds. See [backend selection](visuals.md#graphics-settings) to build with just one API. See the [Linux build](../.github/workflows/tests.yml) for the package list.
 
 ## Start with Drift Orchard
 

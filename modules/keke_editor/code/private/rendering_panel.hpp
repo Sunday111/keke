@@ -4,6 +4,7 @@
 #include <format>
 #include <keke_editor/editor.hpp>
 #include <kiki/ui.hpp>
+#include <klvk/rhi/backends.hpp>
 #include <klvk_rhi/policy.hpp>
 
 namespace keke
@@ -51,7 +52,7 @@ public:
         const bool conflict = std::ranges::any_of(
             klvk::rhi::Features,
             [&](auto feature) { return requirements[feature] && draft_[feature] == Policy::Disabled; });
-        ui.BeginDisabled(conflict);
+        ui.BeginDisabled(conflict || !Selectable(draft_.backend));
         if (ui.Button("Apply..."))
         {
             selection_ = selected;
@@ -71,16 +72,23 @@ public:
         for (auto backend : {Backend::Auto, Backend::Vulkan, Backend::OpenGL})
         {
             if (backend != Backend::Auto) ui.SameLine();
+            ui.BeginDisabled(!Selectable(backend));
             if (ui.Radio(Name(backend), draft_.backend == backend)) draft_.backend = backend;
+            ui.EndDisabled();
         }
-        const auto result = Resolve(device, draft_, requirements);
-        if (!result.accepted)
+        if (!Selectable(draft_.backend))
+            ui.WrappedText(
+                std::format("This build does not include {}. Select auto or an available API.", Name(draft_.backend)));
+        else if (const auto result = Resolve(device, draft_, requirements); !result.accepted)
             ui.WrappedText(
                 std::format(
                     "Current device cannot use these settings. {} Launch with --klvk run --safe-graphics to recover.",
                     result.error));
-        ui.WrappedText(
-            "Auto prefers hardware and Vulkan within each device class. Explicit APIs require a matching device.");
+        else if (IsBackendBuilt(Backend::Vulkan) && IsBackendBuilt(Backend::OpenGL))
+            ui.WrappedText(
+                "Auto prefers hardware and Vulkan within each device class. Explicit APIs require a matching device.");
+        else
+            ui.WrappedText(std::format("This build includes only {}.", Name(device.backend)));
         for (auto feature : klvk::rhi::Features)
         {
             ui.Separator();
@@ -145,6 +153,8 @@ public:
     const std::string& Selection() const { return selection_; }
 
 private:
+    static constexpr bool Selectable(Backend backend) { return backend == Backend::Auto || IsBackendBuilt(backend); }
+
     void Reload()
     {
         try

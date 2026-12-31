@@ -44,6 +44,8 @@ In **Project Settings** → **Rendering**, check the active device and the reaso
 
 **Apply...** offers two ways to save. **Save and Restart** saves any dirty scene and relaunches the idle editor with the project settings, dropping temporary graphics options. **Apply on Next Launch** writes only the settings. The active editor and its Play session continue with the existing device. **Reload** discards the draft and reads the saved file. **Defaults** resets the draft. Each scene directory retains its own unsaved settings while the editor is open. Close and restart prompt before discarding unsaved settings from other directories.
 
+To build only one backend, set `"build_options": {"KLVK_ENABLE_OPENGL": false}` for Vulkan alone or `"build_options": {"KLVK_ENABLE_VULKAN": false}` for OpenGL alone at the top level of `yae_project.json`. Run `yae configure` and rebuild the hosts. Automatic selection uses the compiled APIs. An explicit request for an omitted API reports a build error at launch. See [klvk build options](https://github.com/Sunday111/klvk/blob/main/documentation/rendering.md#building-a-subset-of-the-backends) for local CMake overrides.
+
 Each scene directory can contain a shared `rendering.json`. The examples and generated games start with automatic selection. Missing settings use defaults. A project that needs stencil and wants to disable compute could use the following file.
 
 ```json
