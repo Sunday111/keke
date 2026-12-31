@@ -574,6 +574,7 @@ struct Editor::State
         }
     }
 
+    V3 rotation_angles{};
     std::uint64_t override_version = 0;
     std::string override_owner;
     std::vector<std::string> override_fields;
@@ -615,15 +616,18 @@ struct Editor::State
             Edit(object.position.z(), ui.Drag("Local Z", object.position.z(), .025f));
             if (ui.Header("Local rotation and scale", false))
             {
-                auto angles = object.rotation.Euler();
+                if (!pending) rotation_angles = object.rotation.Euler();
                 for (std::size_t axis = 0; axis < 3; ++axis)
                 {
                     const auto change = ui.Drag(
                         std::array{"Rotate X (rad)", "Rotate Y (rad)", "Rotate Z (rad)"}[axis],
-                        angles[axis],
+                        rotation_angles[axis],
                         .01f);
-                    Edit(angles[axis], change);
-                    if (change.changed || change.cancelled) object.rotation = Quaternion::FromEuler(angles);
+                    Edit(rotation_angles[axis], change);
+                    if (change.cancelled && pending)
+                        object.rotation = pending->scene.objects.at(indices.at(selection)).rotation;
+                    else if (change.changed)
+                        object.rotation = Quaternion::FromEuler(rotation_angles);
                     Edit(
                         object.scale[axis],
                         ui.Drag(

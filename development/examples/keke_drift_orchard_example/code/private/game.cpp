@@ -83,6 +83,9 @@ struct Session
         if (!basket || !round) throw std::invalid_argument("Drift Orchard requires 'player' and 'orchard' objects");
         for (const auto& item : scene.objects)
             if (!item.parent.empty()) objects.at(item.id)->Reparent(objects.at(item.parent), ReparentPolicy::KeepLocal);
+        if (auto* parent = basket->Parent();
+            parent && !parent->GetComponent<Transform2D>().WorldFrame().Axes().TryInverse())
+            throw std::invalid_argument("Player requires an invertible parent transform");
         for (auto* fruit : seeds)
         {
             auto& pose = fruit->Owner().GetComponent<Transform2D>();

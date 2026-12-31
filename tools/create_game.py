@@ -15,13 +15,12 @@ HOSTS = {
     "editor": ("keke_app", "keke_app/host.hpp", "RunEditor"),
     "player": ("keke_app", "keke_app/host.hpp", "RunPlayer"),
 }
-BOX = "            frame.boxes.push_back({point, {.5f, .5f, .5f}, color, angle});"
+BOX = "            frame.boxes.push_back(SceneMesh(pose, {VisualKind::Mesh, {}, {.5f, .5f, .5f}, angle, color}));"
 DRAW = {
-    "2d": """            V2 centre{640.f + point.x() * 80.f, 360.f - point.y() * 80.f};
-            frame.sprites.push_back({centre, {40.f, 40.f}, color, angle});""",
+    "2d": "            frame.sprites.push_back(SceneSprite(pose, {VisualKind::Sprite, {}, {.5f, .5f, 1}, -angle, color}));",
     "3d": BOX,
     "hybrid": BOX + """
-            V2 marker{1100.f + point.x() * 12.f, 600.f - point.y() * 12.f};
+            V2 marker{1100.f + pose.position.x() * 12.f, 600.f - pose.position.y() * 12.f};
             frame.sprites.push_back({marker, {8.f, 8.f}, color});""",
 }
 

@@ -123,6 +123,26 @@ void Test()
     Check(editor.draft.objects.front().visual.has_value(), "Add sprite");
     d.Click("Undo");
     Check(!editor.draft.objects.front().visual, "Undo visual");
+    d.Click("Local rotation and scale");
+    d.Draw();
+    const auto start = d.At("Rotate Y (rad)");
+    d.ui.Move(start);
+    d.ui.Mouse(kiki::ButtonId::Left, true);
+    d.Draw();
+    d.ui.Move(start + V2{170, 0});
+    d.Draw();
+    const auto turned = editor.draft.objects.front().LocalFrame().x;
+    d.Draw();
+    Check(
+        turned.x() < 0 && (editor.draft.objects.front().LocalFrame().x - turned).Length() < 1.e-5f,
+        "Pitch jumped while dragging");
+    d.ui.Keyboard(kiki::Key::Escape, true);
+    d.Draw();
+    d.ui.Mouse(kiki::ButtonId::Left, false);
+    d.ui.Keyboard(kiki::Key::Escape, false);
+    d.Draw();
+    Check(!editor.IsDirty() && Revision(editor.draft) == revision, "Cancel rotation");
+    d.Click("Local rotation and scale");
     d.Click("Add component");
     d.Click("LampSettings");
     Check(editor.draft.objects.front().components.contains("LampSettings"), "Attach registered component");

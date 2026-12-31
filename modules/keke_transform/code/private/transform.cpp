@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <keke_transform/transform.hpp>
+#include <limits>
 #include <stdexcept>
 
 namespace keke
@@ -42,6 +43,19 @@ LocalPose RelativePose(const TransformFrame& parent, const TransformFrame& child
     if (std::max({std::abs(local.x.Dot(local.y)), std::abs(local.y.Dot(local.z)), std::abs(local.x.Dot(local.z))}) >
         1e-5f)
         throw std::invalid_argument("KeepWorld would require shear");
+    const auto stored = Basis::Rotation(LocalPose{local, scale}.Rotation());
+    const auto restored = parent.Compose(TransformFrame::From(local.position, stored.Scaled(scale)));
+    auto matches = [](Vec3f expected, Vec3f actual)
+    {
+        for (std::size_t i = 0; i < 3; ++i)
+            if (!std::isfinite(actual[i]) ||
+                std::abs(actual[i] - expected[i]) > 1.e-5f * std::max(1.f, std::abs(expected[i])))
+                return false;
+        return true;
+    };
+    if (!matches(child.position, restored.position) || !matches(child.x, restored.x) || !matches(child.y, restored.y) ||
+        !matches(child.z, restored.z))
+        throw std::invalid_argument("KeepWorld would lose transform precision");
     return {local, scale};
 }
 
@@ -67,8 +81,14 @@ Quaternion Quaternion::Normalized() const
 {
     const float length = std::sqrt(xyz.SquaredLength() + w * w);
     if (!std::isfinite(length) || length < 1e-12f) throw std::invalid_argument("Invalid quaternion");
-    const float sign = w < 0 ? -1.f : 1.f;
-    const float factor = std::abs(length - 1.f) < 1e-7f ? sign : sign / length;
+    float sign = 1.f;
+    for (float part : {w, xyz.x(), xyz.y(), xyz.z()})
+        if (part < 0 || part > 0)
+        {
+            sign = std::copysign(1.f, part);
+            break;
+        }
+    const float factor = std::abs(length - 1.f) < 4 * std::numeric_limits<float>::epsilon() ? sign : sign / length;
     return {xyz * factor, w * factor};
 }
 

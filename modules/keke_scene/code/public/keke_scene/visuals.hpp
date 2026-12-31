@@ -36,7 +36,16 @@ inline Box SceneMesh(const TransformFrame& frame, const Visual& visual)
         frame.Axes()};
 }
 
-inline void AppendVisuals(Frame& frame, const Scene& scene, const std::filesystem::path& scene_root = {})
+struct VisualOwners
+{
+    std::vector<std::string> sprites, meshes;
+};
+
+inline void AppendVisuals(
+    Frame& frame,
+    const Scene& scene,
+    const std::filesystem::path& scene_root = {},
+    VisualOwners* owners = nullptr)
 {
     frame.scene_root = scene_root;
     if (std::ranges::none_of(scene.objects, [](const Object& object) { return object.visual.has_value(); })) return;
@@ -45,6 +54,8 @@ inline void AppendVisuals(Frame& frame, const Scene& scene, const std::filesyste
     {
         const auto& visual = scene.objects[i].visual;
         if (!visual || !resolved[i].active) continue;
+        if (owners)
+            (visual->kind == VisualKind::Sprite ? owners->sprites : owners->meshes).push_back(scene.objects[i].id);
         if (visual->kind == VisualKind::Sprite)
             frame.sprites.push_back(SceneSprite(resolved[i].frame, *visual));
         else

@@ -289,7 +289,7 @@ void GameObject::Reparent(GameObject* parent, ReparentPolicy policy)
     parent_ = parent;
     for (auto& [pose, value] : edits)
     {
-        pose->local_ = value.basis;
+        pose->local_ = TransformFrame::From(value.basis.position, Basis::Rotation(value.Rotation()));
         pose->scale_ = value.scale;
     }
     InvalidatePose();

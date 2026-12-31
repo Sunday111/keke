@@ -154,6 +154,27 @@ void TestTransforms(const std::filesystem::path& path)
             (a.position - b.position).Length() < 1.e-4f && (a.x - b.x).Length() < 1.e-4f &&
             (a.y - b.y).Length() < 1.e-4f && (a.z - b.z).Length() < 1.e-4f);
     };
+    auto distant = scene;
+    distant.objects[2].rotation = {};
+    distant.objects[2].scale = {1, 1, 1};
+    distant.objects[2].position.x() = 1.e8f;
+    distant.objects[1].position.x() = -1.e8f;
+    check(WorldFrame(distant, distant.objects[0]), ResolveHierarchy(distant).front().frame);
+    Reparent(distant, "lens", "");
+    Check(Near(distant.objects[0].position.x(), 1));
+    Reject([&] { Reparent(distant, "lens", "a"); });
+    Check(distant.objects[0].parent.empty());
+    for (const auto q : {Quaternion{{0, 0, 1}, 11}, Quaternion{{0, 0, -1}, 0}})
+    {
+        distant.objects[0].rotation = q;
+        SaveScene(path, distant);
+        Check(SceneDocument(distant) == SceneDocument(LoadScene(path)));
+    }
+    distant.objects[2].position = {};
+    distant.objects[2].scale = {1.e6f, 1, 1};
+    distant.objects[0].rotation = {{0, 0, 2.5e-12f}, 1};
+    Reject([&] { Reparent(distant, "lens", "a"); });
+    Check(distant.objects[0].parent.empty());
     const auto before = WorldFrame(scene, scene.objects[0]);
     Check(Near(before.position.x(), 10) && Near(before.position.y(), 6));
     check(before, ResolveHierarchy(scene).front().frame);

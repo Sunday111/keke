@@ -2,6 +2,7 @@
 #include <cmath>
 #include <keke_game/game.hpp>
 #include <keke_scene/schema.hpp>
+#include <keke_scene/visuals.hpp>
 #include <keke_world/world.hpp>
 #include <stdexcept>
 #include <string_view>
@@ -103,7 +104,7 @@ public:
         const auto draw = [&](const GameObject& object, Color color)
         {
             if (!object.IsActive()) return;
-            const auto point = Position(object);
+            const auto& pose = object.GetComponent<@TRANSFORM@>().WorldFrame();
             const auto* spinner = object.FindComponent<Spinner>();
             const float angle = spinner ? spinner->angle : 0.f;
 @DRAW@

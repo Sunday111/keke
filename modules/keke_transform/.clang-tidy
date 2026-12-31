@@ -31,6 +31,6 @@ modernize-*,\
 -portability-avoid-pragma-once,\
 "
 WarningsAsErrors: '*'
-HeaderFilterRegex: '.*/keke_world/code/public/keke_world/.*'
+HeaderFilterRegex: '.*/keke_transform/code/public/keke_transform/.*'
 # Use clang-format
 FormatStyle: file

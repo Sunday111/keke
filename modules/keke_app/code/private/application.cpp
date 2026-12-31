@@ -97,12 +97,8 @@ void Application::Start(const Scene& scene)
 {
     Validate(scene);
     extras_ = {};
-    AppendVisuals(extras_, scene, asset_root_);
-    sprite_owners_.clear();
-    mesh_owners_.clear();
-    for (const auto& item : scene.objects)
-        if (item.visual && Active(scene, item))
-            (item.visual->kind == VisualKind::Mesh ? mesh_owners_ : sprite_owners_).push_back(item.id);
+    owners_ = {};
+    AppendVisuals(extras_, scene, asset_root_, &owners_);
     game_ = CreateGame(scene, seed_);
     ticks_ = {};
     cursor_ready_ = false;
@@ -166,10 +162,10 @@ void Application::Extract(const Game& game)
     if (&game == game_.get())
     {
         frame_.scene_root = extras_.scene_root;
-        for (size_t i = 0; i < mesh_owners_.size(); ++i)
-            if (auto position = game.PositionOf(mesh_owners_[i])) extras_.boxes[i].center = *position;
-        for (size_t i = 0; i < sprite_owners_.size(); ++i)
-            if (auto position = game.PositionOf(sprite_owners_[i]))
+        for (size_t i = 0; i < owners_.meshes.size(); ++i)
+            if (auto position = game.PositionOf(owners_.meshes[i])) extras_.boxes[i].center = *position;
+        for (size_t i = 0; i < owners_.sprites.size(); ++i)
+            if (auto position = game.PositionOf(owners_.sprites[i]))
                 extras_.sprites[i].center = SpritePosition(*position);
         frame_.boxes.append_range(extras_.boxes);
         frame_.sprites.append_range(extras_.sprites);

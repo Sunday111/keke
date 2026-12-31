@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <keke_scene/scene.hpp>
 #include <unordered_map>
@@ -44,8 +45,11 @@ bool ValidName(std::string_view value)
 
 TransformFrame WorldFrame(const Scene& scene, const Object& object)
 {
+    std::array<const Object*, max_depth> chain;
+    std::size_t count = 0;
+    Ancestors(scene, object, [&](const Object& ancestor) { chain[count++] = &ancestor; });
     TransformFrame result;
-    Ancestors(scene, object, [&](const Object& ancestor) { result = ancestor.LocalFrame().Compose(result); });
+    while (count) result = result.Compose(chain[--count]->LocalFrame());
     return result;
 }
 

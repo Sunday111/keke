@@ -108,7 +108,10 @@ template <typename T>
 Json Encode(const T& value)
 {
     if constexpr (std::same_as<T, Quaternion>)
-        return {value.xyz.x(), value.xyz.y(), value.xyz.z(), value.w};
+    {
+        const auto q = value.Normalized();
+        return {q.xyz.x(), q.xyz.y(), q.xyz.z(), q.w};
+    }
     else if constexpr (std::same_as<T, V2>)
         return {value.x(), value.y()};
     else if constexpr (std::same_as<T, V3>)
