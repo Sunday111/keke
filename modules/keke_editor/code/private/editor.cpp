@@ -635,9 +635,23 @@ struct Editor::State
                         Commit();
                     });
             };
-            if (ui.Button("Revert")) operation(RevertOverrides);
+            if (ui.Header("Local overrides", false))
+            {
+                for (const auto& field : OverrideFields(scene, selection))
+                {
+                    ui.PushId(field);
+                    ui.Text(field);
+                    if (ui.Button("Revert"))
+                        operation([&](Scene& target, const auto& id) { RevertOverride(target, id, field); });
+                    ui.SameLine();
+                    if (ui.Button("Apply"))
+                        operation([&](Scene& target, const auto& id) { ApplyOverride(target, id, field); });
+                    ui.PopId();
+                }
+            }
+            if (ui.Button("Revert all")) operation(RevertOverrides);
             ui.SameLine();
-            if (ui.Button("Apply")) operation(ApplyOverrides);
+            if (ui.Button("Apply all")) operation(ApplyOverrides);
             ui.SameLine();
             if (ui.Button("Unpack")) operation(Unpack);
         }

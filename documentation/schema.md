@@ -88,7 +88,9 @@ A CLI edit file for the existing lantern is
 }
 ```
 
-Preview the change before saving against the inspected revision. A prefab instance records edited components as a single map override. Conflicts are detected at that granularity.
+Preview the change before saving against the inspected revision. Prefab overrides retain the original and edited snapshots on disk. On load, Keke compares individual properties, component fields and visual settings after schema migration. Vectors and colours are each one value. A source edit to capacity can coexist with a local charge edit if the combined values pass validation. Equal edits collapse. Divergent edits to the same field or deletion of an edited component block loading and report the path and all three values.
+
+In the Inspector, expand **Local overrides** to apply or revert one field. **Apply all** and **Revert all** affect the selected object. Applying changes the enclosing prefab and may affect siblings. For the CLI, supply the same field path as in `set_field`, for example `{"op":"apply_override","object":"ice/lens/glass","field":"properties.azure"}`. Use `revert` to restore the inherited value. Omit `field` for the whole object. Preview the resulting source diff with `--dry-run`. If related fields must change together to pass validation, use the whole-object operation.
 
 ## Validation and evolution
 

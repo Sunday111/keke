@@ -43,7 +43,7 @@ clip::Command Commands(std::string_view slug)
                 Leaf(
                     "apply",
                     R"(Apply a JSON document like {"version":1,"operations":[{"op":"set_field","object":"player","field":"speed","value":3}]}.
-Other operations use object plus create (name, optional parent), delete (leaf only), reparent (parent, optional keep_world), instantiate (prefab, optional parent), revert, apply_override or unpack.
+Other operations use object plus create (name, optional parent), delete (leaf only), reparent (parent, optional keep_world), instantiate (prefab, optional parent), revert or apply_override (optional field), or unpack.
 Use add_component or remove_component with type, then set_field with components.TYPE.FIELD.
 Use schema describe Object for fields. Supply --dry-run or --expect-revision.)")
                     .Positional("FILE")
