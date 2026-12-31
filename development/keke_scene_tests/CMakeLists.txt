@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.29)
 include(set_compiler_options)
 include(yae_debug_info_compression)
 set(module_source_files
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/conflicts.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/main.cpp)
 add_executable(keke_scene_tests ${module_source_files})
 set_generic_compiler_options(keke_scene_tests PRIVATE)

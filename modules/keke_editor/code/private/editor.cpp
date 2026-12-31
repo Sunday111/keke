@@ -17,6 +17,7 @@
 #include <unordered_set>
 
 #include "editor_assets.hpp"
+#include "prefab_review.hpp"
 #include "scene_camera.hpp"
 
 namespace keke
@@ -36,6 +37,7 @@ struct Snapshot
 {
     Scene scene;
     std::string selection;
+    std::optional<PrefabDecisions> review{};
 };
 
 struct Row
@@ -74,6 +76,7 @@ struct Editor::State
     std::string selection;
     std::deque<Snapshot> undo, redo;
     std::optional<Snapshot> pending;
+    std::optional<PrefabDecisions> review;
     std::vector<Row> rows;
     std::vector<ResolvedObject> resolved;
     std::vector<size_t> visible;
@@ -106,10 +109,22 @@ struct Editor::State
     Clock::time_point last_frame = Clock::now();
     float duration = 0;
 
-    State(Scene& source, fs::path path) : scene(source), file(std::move(path)), saved(Revision(source))
+    Snapshot Read(const fs::path& path)
+    {
+        auto loaded = ReviewPrefabs(path);
+        Snapshot value{std::move(loaded.scene).value_or(Scene{"Prefab review", {}}), path == file ? selection : ""};
+        if (!loaded.conflicts.empty()) value.review.emplace(std::move(loaded.conflicts));
+        saved = std::move(loaded.revision);
+        return value;
+    }
+
+    State(Scene& source, fs::path path) : scene(source), file(std::move(path))
     {
         // ContentRoot has checked the original path for symlinks. Use the same spelling for relative lookups.
         file = fs::canonical(file.parent_path()) / file.filename();
+        auto loaded = Read(file);
+        scene = std::move(loaded.scene);
+        review = std::move(loaded.review);
         workspace.Register("Hierarchy", kiki::Dock::Left);
         workspace.Register("Inspector", kiki::Dock::Right);
         workspace.Register("Content", kiki::Dock::Bottom);
@@ -201,7 +216,8 @@ struct Editor::State
     {
         scene = std::move(value.scene);
         selection = std::move(value.selection);
-        dirty = Revision(scene) != saved;
+        review = std::move(value.review);
+        dirty = review ? review->Answered() != 0 : Revision(scene) != saved;
         Rebuild();
     }
 
@@ -232,7 +248,7 @@ struct Editor::State
     void Travel(std::deque<Snapshot>& from, std::deque<Snapshot>& into)
     {
         if (from.empty()) return;
-        into.push_back({std::move(scene), std::move(selection)});
+        into.push_back({std::move(scene), std::move(selection), std::move(review)});
         Restore(std::move(from.back()));
         from.pop_back();
     }
@@ -258,8 +274,11 @@ struct Editor::State
         return Try(
             [&]
             {
+                if (review) throw std::invalid_argument("Resolve prefab conflicts before saving.");
                 Commit();
                 saved = SaveProjectScene(file, scene, saved);
+                // The original conflicted bytes no longer exist for a fresh review.
+                if (!undo.empty() && undo.front().review) undo.pop_front();
                 dirty = false;
                 Notify("Saved " + file.filename().string());
             });
@@ -270,8 +289,7 @@ struct Editor::State
         Try(
             [&]
             {
-                auto loaded = LoadScene(next_file);
-                saved = Revision(loaded);
+                auto loaded = Read(next_file);
                 if (next_file != file)
                 {
                     camera = {};
@@ -279,7 +297,7 @@ struct Editor::State
                     selection.clear();
                 }
                 file = next_file;
-                Restore({std::move(loaded), selection});
+                Restore(std::move(loaded));
                 undo.clear();
                 redo.clear();
                 Notify("Opened " + file.filename().string());
@@ -337,14 +355,9 @@ struct Editor::State
     void Delete()
     {
         Begin();
-        std::unordered_set<std::string> deleted{selection};
-        for (auto row : rows)
-        {
-            auto& object = scene.objects[row.index];
-            if (deleted.contains(object.parent)) deleted.insert(object.id);
-        }
-        selection = scene.objects.at(indices.at(selection)).parent;
-        std::erase_if(scene.objects, [&](const auto& object) { return deleted.contains(object.id); });
+        auto parent = scene.objects.at(indices.at(selection)).parent;
+        DeleteSubtree(scene, selection);
+        selection = std::move(parent);
         Commit();
     }
 
@@ -584,7 +597,7 @@ struct Editor::State
     V3 rotation_angles{};
     std::uint64_t override_version = 0;
     std::string override_owner;
-    std::vector<std::string> override_fields;
+    std::vector<std::string> override_fields, removed_objects;
 
     void Inspector(Ui& ui, bool playing)
     {
@@ -671,14 +684,24 @@ struct Editor::State
                         Commit();
                     });
             };
+            if (!pending && (override_version != version || override_owner != selection))
+            {
+                override_fields = OverrideFields(scene, selection);
+                removed_objects = RemovedPrefabObjects(scene, selection);
+                override_owner = selection;
+                override_version = version;
+            }
+            if (!pending)
+                for (const auto& removed : removed_objects)
+                {
+                    ui.PushId(removed);
+                    ui.Text(removed);
+                    if (ui.Button("Restore"))
+                        operation([&](Scene& target, const auto&) { RestorePrefabObject(target, removed); });
+                    ui.PopId();
+                }
             if (ui.Header("Local overrides", false) && !pending)
             {
-                if (override_version != version || override_owner != selection)
-                {
-                    override_fields = OverrideFields(scene, selection);
-                    override_owner = selection;
-                    override_version = version;
-                }
                 for (const auto& field : override_fields)
                 {
                     ui.PushId(field);
@@ -686,14 +709,15 @@ struct Editor::State
                     if (ui.Button("Revert"))
                         operation([&](Scene& target, const auto& id) { RevertOverride(target, id, field); });
                     ui.SameLine();
-                    if (ui.Button("Apply"))
+                    if (Button(ui, "Apply", field != "parent"))
                         operation([&](Scene& target, const auto& id) { ApplyOverride(target, id, field); });
                     ui.PopId();
                 }
             }
             if (ui.Button("Revert all")) operation(RevertOverrides);
             ui.SameLine();
-            if (ui.Button("Apply all")) operation(ApplyOverrides);
+            if (Button(ui, "Apply all", !pending && !std::ranges::contains(override_fields, "parent")))
+                operation(ApplyOverrides);
             ui.SameLine();
             if (ui.Button("Unpack")) operation(Unpack);
         }
@@ -770,7 +794,8 @@ struct Editor::State
         }
         else if (Importable(asset))
         {
-            if (Button(ui, "Assign to selected", !playing && !selection.empty())) Try([&] { AssignVisual(); });
+            if (Button(ui, "Assign to selected", !playing && !review && !selection.empty()))
+                Try([&] { AssignVisual(); });
             ui.SameLine();
             if (Button(ui, "Import", !playing))
             {
@@ -785,7 +810,7 @@ struct Editor::State
             ui.SameLine();
             if (const auto* entry = assets.Find(root / asset))
             {
-                if (Button(ui, "Move", !playing && !pending && !entry->stale && assets.Issue().empty()))
+                if (Button(ui, "Move", !playing && !review && !pending && !entry->stale && assets.Issue().empty()))
                     Try(
                         [&]
                         {
@@ -840,9 +865,9 @@ struct Editor::State
         std::uint64_t skipped_ticks)
     {
         if (name == "Hierarchy")
-            Hierarchy(ui, playing);
+            Hierarchy(ui, playing || review.has_value());
         else if (name == "Inspector")
-            Inspector(ui, playing);
+            Inspector(ui, playing || review.has_value());
         else if (name == "Content")
             Content(ui, playing);
         else if (name == "Console")
@@ -1089,7 +1114,9 @@ struct Editor::State
         bool running = playing || external;
         ui.BeginDisabled(move.has_value());
         bool ctrl = shortcuts && (ui.KeyDown(KeyCode::LeftCtrl) || ui.KeyDown(KeyCode::RightCtrl));
-        if (Button(ui, "Save", !playing && is_dirty) || (!playing && ctrl && ui.KeyPressed(KeyCode::S))) Save();
+        if (Button(ui, "Save", !playing && !review && is_dirty) ||
+            (!playing && !review && ctrl && ui.KeyPressed(KeyCode::S)))
+            Save();
         ui.SameLine();
         if (Button(ui, "Reload", !playing))
         {
@@ -1106,7 +1133,8 @@ struct Editor::State
             kiki::Style accent;
             accent.Set(kiki::style::Field, ui.Get(kiki::style::Accent));
             auto local = ui.WithStyle(accent);
-            if (Button(ui, "Play", !running) || (!running && shortcuts && ui.KeyPressed(KeyCode::F5)))
+            if (Button(ui, "Play", !running && !review) ||
+                (!running && !review && shortcuts && ui.KeyPressed(KeyCode::F5)))
                 action = Action::Play;
         }
         ui.SameLine();
@@ -1118,7 +1146,7 @@ struct Editor::State
         ui.SameLine();
         if (Button(ui, "Stop", running) || (running && shortcuts && ui.KeyPressed(KeyCode::F8))) action = Action::Stop;
         ui.SameLine();
-        if (Button(ui, "Run player", !running)) action = Action::RunPlayer;
+        if (Button(ui, "Run player", !running && !review)) action = Action::RunPlayer;
         ui.SameLine();
         if (ui.Button("Reset layout")) workspace.Reset();
         ui.SameLine();
@@ -1161,7 +1189,7 @@ struct Editor::State
         if (ui.BeginModal(discard))
         {
             ui.Text("Open " + next_file.filename().string() + "?");
-            if (ui.Button("Save first") && Save())
+            if (Button(ui, "Save first", !review) && Save())
             {
                 Reload();
                 ui.CloseModal();
@@ -1189,7 +1217,7 @@ struct Editor::State
         if (ui.BeginModal(remove))
         {
             ui.Text("Delete this object and all its children?");
-            if (ui.Button("Delete"))
+            if (ui.Button("Delete subtree"))
             {
                 Try([&] { Delete(); });
                 ui.CloseModal();
@@ -1202,7 +1230,7 @@ struct Editor::State
         {
             ui.Text("Save your draft before closing?");
             if (failed) ui.WrappedText(message);
-            if (ui.Button("Save") && Save())
+            if (Button(ui, "Save", !review) && Save())
             {
                 ui.CloseModal();
                 action = Action::Close;
@@ -1221,7 +1249,7 @@ struct Editor::State
     }
 };
 
-Editor::Editor(fs::path path) : draft_(LoadScene(path)), state_(std::make_unique<State>(draft_, fs::absolute(path))) {}
+Editor::Editor(fs::path path) : state_(std::make_unique<State>(draft_, fs::absolute(path))) {}
 Editor::~Editor() = default;
 std::uint64_t Editor::AssetVersion() const
 {
@@ -1238,6 +1266,10 @@ const fs::path& Editor::ScenePath() const
 bool Editor::Save()
 {
     return state_->Save();
+}
+bool Editor::HasPrefabConflicts() const
+{
+    return state_->review.has_value();
 }
 bool Editor::IsDirty() const
 {
@@ -1321,7 +1353,27 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
     origin = view.position;
     extent = view.size;
     if (playing || ui.KeyPressed(KeyCode::Escape)) state.dragging_asset.clear();
-    if (!playing && frame)
+    if (state.review)
+    {
+        state.dragging_asset.clear();
+        state.Try(
+            [&]
+            {
+                const auto previous = state.review->Answered();
+                auto resolved = state.review->Draw(ui, view, state.file, state.saved);
+                if (!resolved)
+                {
+                    if (state.review->Answered() != previous) state.redo.clear();
+                    state.dirty = state.review->Answered() != 0;
+                    return;
+                }
+                state.undo.push_back({std::move(draft_), state.selection, std::move(state.review)});
+                state.redo.clear();
+                state.Restore({std::move(*resolved), state.selection});
+                state.Notify("Prefab conflicts resolved. Save to update the scene.");
+            });
+    }
+    else if (!playing && frame)
         state.View(ui, view, *frame);
     else if (state.move)
         state.Cancel();
@@ -1329,6 +1381,8 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
     if (state.redraw) state.Try([&] { state.Rebuild(); });
     state.redraw = false;
     if (state.pending && !state.move && !ui.IsActive() && !ui.WantsText()) state.Try([&] { state.Commit(); });
-    return state.Modals(ui, action);
+    action = state.Modals(ui, action);
+    if (state.review && (action == Action::Play || action == Action::RunPlayer)) return Action::None;
+    return action;
 }
 }  // namespace keke

@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <keke_scene/conflicts.hpp>
 #include <keke_scene/scene.hpp>
 #include <keke_scene/schema.hpp>
 #include <keke_storage/json.hpp>
@@ -19,6 +20,9 @@ struct SceneSource
     std::string initial;
     Json prefabs;
     Json instances;
+    std::unordered_set<std::string> roots;
+    std::unordered_set<std::string> reserved;
+    std::map<std::string, std::vector<std::string>> removed;
     std::map<std::string, Json> inherited;
     std::map<std::string, std::unordered_set<std::string>> variant_objects;
 };
@@ -173,7 +177,13 @@ std::vector<Object> Locals(const Json& document)
     return objects;
 }
 
-void MergeOverride(Json& inherited, const Json& base, const Json& local, const std::string& path)
+void MergeOverride(
+    Json& inherited,
+    const Json& base,
+    const Json& local,
+    const std::string& path,
+    scene_file::ReviewContext* review,
+    std::size_t depth = 0)
 {
     if (local == base || inherited == local) return;
     if (inherited == base)
@@ -181,57 +191,75 @@ void MergeOverride(Json& inherited, const Json& base, const Json& local, const s
         inherited = local;
         return;
     }
-    auto conflict = [](const std::string& field, const Json* original, const Json* source, const Json* edit)
+    auto keep = [review](const std::string& field, const Json* original, const Json* source, const Json* edit)
     {
         auto show = [](const Json* value)
         {
             return value ? value->dump() : "<absent>";
         };
-        return std::invalid_argument(
-            "Prefab conflict at " + field + " (base " + show(original) + ", inherited " + show(source) + ", local " +
-            show(edit) + ")");
+        return scene_file::KeepLocal(review, {field, show(original), show(source), show(edit)});
     };
     if (!base.is_object() || !inherited.is_object() || !local.is_object())
-        throw conflict(path, &base, &inherited, &local);
+    {
+        if (keep(path, &base, &inherited, &local)) inherited = local;
+        return;
+    }
 
+    // A path and an imported ID are mutually exclusive encodings of one reference.
+    const bool visual = depth == 0 && path.ends_with(".visual");
+    auto reference = [visual](const std::string& key)
+    {
+        return visual && (key == "asset" || key == "asset_id");
+    };
     for (const auto& [key, original] : base.items())
     {
+        if (reference(key))
+        {
+            const std::string edit_key = local.contains("asset_id") ? "asset_id" : "asset";
+            const std::string source_key = inherited.contains("asset_id") ? "asset_id" : "asset";
+            const auto& edit = local.at(edit_key);
+            const auto& source = inherited.at(source_key);
+            if ((key == edit_key && original == edit) || (source_key == edit_key && source == edit)) continue;
+            if ((key == source_key && original == source) || keep(path + "." + edit_key, &original, &source, &edit))
+            {
+                inherited.erase(source_key);
+                inherited[edit_key] = edit;
+            }
+            continue;
+        }
         const auto edited = local.find(key);
         if (edited != local.end() && *edited == original) continue;
         auto source = inherited.find(key);
         if (source == inherited.end())
         {
-            if (edited != local.end()) throw conflict(path + "." + key, &original, nullptr, &*edited);
+            if (edited != local.end() && keep(path + "." + key, &original, nullptr, &*edited)) inherited[key] = *edited;
         }
         else if (edited == local.end())
         {
-            if (*source != original) throw conflict(path + "." + key, &original, &*source, nullptr);
-            inherited.erase(source);
+            if (*source == original || keep(path + "." + key, &original, &*source, nullptr)) inherited.erase(source);
         }
         else
         {
-            // Match the public component field paths used by the Inspector and set_field.
-            const bool envelope =
-                key == "fields" && base.contains("type") && base.contains("version") && base.at("type").is_string();
-            MergeOverride(*source, original, *edited, envelope ? path : path + "." + key);
+            const bool envelope = depth == 1 && key == "fields" && base.contains("type") && base.at("type").is_string();
+            MergeOverride(*source, original, *edited, envelope ? path : path + "." + key, review, depth + 1);
         }
     }
     for (const auto& [key, value] : local.items())
     {
-        if (base.contains(key)) continue;
+        if (base.contains(key) || reference(key)) continue;
         auto source = inherited.find(key);
         if (source == inherited.end())
             inherited[key] = value;
-        else if (*source != value)
-            throw conflict(path + "." + key, nullptr, &*source, &value);
+        else if (*source != value && keep(path + "." + key, nullptr, &*source, &value))
+            *source = value;
     }
 }
 
-void ApplyOverrides(Json& record, Json& edits)
+void ApplyOverrides(Json& record, Json& edits, scene_file::ReviewContext* review, const std::string& prefix)
 {
     CheckKeys(
         edits,
-        {"name", "position", "rotation", "scale", "enabled", "speed", "properties", "components", "visual"});
+        {"parent", "name", "position", "rotation", "scale", "enabled", "speed", "properties", "components", "visual"});
     for (auto it = edits.begin(); it != edits.end();)
     {
         const auto& field = it.key();
@@ -256,7 +284,7 @@ void ApplyOverrides(Json& record, Json& edits)
         else
         {
             delta["base"] = inherited;
-            MergeOverride(inherited, base, local, record.at("id").get<std::string>() + "." + field);
+            MergeOverride(inherited, base, local, prefix + record.at("id").get<std::string>() + "." + field, review);
             delta["value"] = inherited;
             if (inherited == delta["base"])
             {
@@ -283,7 +311,7 @@ void PruneOverrides(Json& owner, Json& overrides)
 class Composer
 {
 public:
-    explicit Composer(SceneSource& data) : source_(data) {}
+    explicit Composer(SceneSource& data, scene_file::ReviewContext* review) : source_(data), review_(review) {}
 
     void Expand(Scene& scene, Json& instances, bool outer)
     {
@@ -291,7 +319,7 @@ public:
         std::unordered_set<std::string> ids;
         for (auto& instance : instances)
         {
-            CheckKeys(instance, {"id", "prefab", "parent", "overrides"});
+            CheckKeys(instance, {"id", "prefab", "parent", "overrides", "removed"});
             auto id = instance.at("id").get<std::string>();
             if (id.empty() || id.contains('/') || !ids.insert(id).second)
                 throw std::invalid_argument("Invalid or duplicate instance id " + id);
@@ -301,22 +329,49 @@ public:
             auto& overrides = instance.contains("overrides") ? instance.at("overrides") : empty;
             if (!overrides.is_object()) throw std::invalid_argument("Expected an overrides object on " + id);
             std::size_t used = 0;
+            const auto removed = instance.value("removed", std::vector<std::string>{});
+            std::unordered_set<std::string> hidden(removed.begin(), removed.end());
+            if (hidden.size() != removed.size()) throw std::invalid_argument("Duplicate removal in " + id);
             for (const auto& inherited : prefab.objects)
             {
                 AccountFor(inherited, 2 * id.size() + parent.size() + 2);
+                if (hidden.erase(inherited.id))
+                {
+                    if (inherited.parent.empty()) throw std::invalid_argument("Cannot hide instance root " + id);
+                    if (outer)
+                    {
+                        auto full = id + "/" + inherited.id;
+                        source_.removed[id].push_back(full);
+                        source_.reserved.insert(std::move(full));
+                    }
+                    continue;
+                }
                 auto object = inherited;
                 object.id = id + "/" + object.id;
                 object.parent = object.parent.empty() ? parent : id + "/" + object.parent;
-                if (outer) source_.inherited.emplace(object.id, Encode(object));
+                if (outer)
+                {
+                    source_.inherited.emplace(object.id, Encode(object));
+                    if (inherited.parent.empty()) source_.roots.insert(object.id);
+                }
                 if (overrides.contains(inherited.id))
                 {
                     Json record = Encode(object);
-                    ApplyOverrides(record, overrides.at(inherited.id));
+                    record["parent"] = inherited.parent;
+                    ApplyOverrides(
+                        record,
+                        overrides.at(inherited.id),
+                        review_,
+                        outer ? "" : "prefabs." + scene.name + ".");
                     object = Decode(record);
+                    if (inherited.parent.empty() != object.parent.empty())
+                        throw std::invalid_argument("Cannot change instance root " + object.id);
+                    object.parent = object.parent.empty() ? parent : id + "/" + object.parent;
                     ++used;
                 }
                 scene.objects.push_back(std::move(object));
             }
+            if (!hidden.empty()) throw std::invalid_argument("Missing removed object " + id + "/" + *hidden.begin());
             if (used != overrides.size()) throw std::invalid_argument("Unresolved override on instance " + id);
             PruneOverrides(instance, overrides);
         }
@@ -340,6 +395,7 @@ public:
             if (!overrides.is_object()) throw std::invalid_argument("Invalid variant overrides for " + name);
             const auto removed = def.value("removed", std::vector<std::string>{});
             std::unordered_set<std::string> tombstones(removed.begin(), removed.end());
+            if (tombstones.size() != removed.size()) throw std::invalid_argument("Duplicate removal in " + name);
             std::size_t used = 0;
             for (const auto& item : base.objects)
             {
@@ -349,7 +405,7 @@ public:
                 if (overrides.contains(item.id))
                 {
                     auto record = Encode(item);
-                    ApplyOverrides(record, overrides.at(item.id));
+                    ApplyOverrides(record, overrides.at(item.id), review_, "prefabs." + name + ".");
                     prefab.objects.push_back(Decode(record));
                     ++used;
                 }
@@ -389,6 +445,7 @@ private:
     }
 
     SceneSource& source_;
+    scene_file::ReviewContext* review_;
     std::size_t expanded_{};
     std::size_t expanded_bytes_{};
     std::unordered_set<std::string> visiting_;
@@ -423,7 +480,13 @@ Json Document(const Scene& scene)
         {
             const auto& inherited = it->second.at(key);
             if (value == inherited) continue;
-            instance["overrides"][item.id.substr(split + 1)][key] = {{"base", inherited}, {"value", value}};
+            auto& delta = instance["overrides"][item.id.substr(split + 1)][key];
+            if (key == "parent")
+                delta = {
+                    {"base", inherited.get<std::string>().substr(split + 1)},
+                    {"value", item.parent.substr(split + 1)}};
+            else
+                delta = {{"base", inherited}, {"value", value}};
         }
     }
     return {
@@ -446,7 +509,7 @@ Json SceneJson(const Scene& scene)
 
 namespace
 {
-Scene Compose(const Json& json, std::string revision)
+Scene Compose(const Json& json, std::string revision, scene_file::ReviewContext* review = nullptr)
 {
     CheckKeys(json, {"version", "name", "objects", "prefabs", "instances"});
     if (json.contains("version") && (!json.at("version").is_number_integer() || json.at("version") != 1))
@@ -458,22 +521,28 @@ Scene Compose(const Json& json, std::string revision)
         source->prefabs = json.value("prefabs", Json::object());
         source->instances = json.value("instances", Json::array());
         if (!source->prefabs.is_object()) throw std::invalid_argument("Expected a prefabs object");
-        Composer composer(*source);
+        Composer composer(*source, review);
         for (const auto& [name, definition] : source->prefabs.items()) composer.Resolve(name);
         composer.Expand(scene, source->instances, true);
     }
-    if (!revision.empty())
+    scene.source = source;
+    if (!revision.empty() && (!review || review->draft.conflicts.empty()))
     {
         source->initial = Fingerprint(SceneJson(scene).dump());
         source->revision = std::move(revision);
     }
     else
         Validate(scene);
-    scene.source = std::move(source);
+
     return scene;
 }
 
 }  // namespace
+Scene scene_file::ComposeReview(const Json& json, scene_file::ReviewContext& review)
+{
+    return Compose(json, review.draft.revision, &review);
+}
+
 Scene SceneFromJson(const Json& json)
 {
     return Compose(json, {});
@@ -532,6 +601,14 @@ bool IsPrefabObject(const Scene& scene, std::string_view id)
     return scene.source && scene.source->inherited.contains(std::string(id));
 }
 
+std::vector<std::string> RemovedPrefabObjects(const Scene& scene, std::string_view id)
+{
+    if (!IsPrefabObject(scene, id)) return {};
+    const auto it = scene.source->removed.find(std::string(id.substr(0, id.find('/'))));
+    if (it == scene.source->removed.end()) return {};
+    return it->second;
+}
+
 void scene_file::ValidateLinks(const Scene& scene)
 {
     for (const auto& object : scene.objects)
@@ -544,17 +621,25 @@ void scene_file::ValidateLinks(const Scene& scene)
                 throw std::invalid_argument("Noncanonical component " + type + " on " + object.id);
         }
     }
-    if (!scene.source || scene.source->inherited.empty()) return;
+    if (!scene.source) return;
+    if (scene.source->inherited.empty()) return;
     std::size_t count = 0;
     for (const auto& item : scene.objects)
     {
+        if (scene.source->reserved.contains(item.id)) throw std::invalid_argument("Reserved removed object " + item.id);
         auto it = scene.source->inherited.find(item.id);
         if (it == scene.source->inherited.end()) continue;
         if (it->second.at("parent") != item.parent)
-            throw std::invalid_argument("Unpack before reparenting prefab object " + item.id);
+        {
+            const auto prefix = std::string_view(item.id).substr(0, item.id.find('/') + 1);
+            if (scene.source->roots.contains(item.id) || !item.parent.starts_with(prefix) ||
+                !IsPrefabObject(scene, item.parent))
+                throw std::invalid_argument("Expected a parent inside the same prefab instance for " + item.id);
+        }
         ++count;
     }
-    if (count != scene.source->inherited.size()) throw std::invalid_argument("Unpack before removing prefab objects");
+    if (count != scene.source->inherited.size())
+        throw std::invalid_argument("Use DeleteSubtree to remove prefab objects");
 }
 
 namespace
@@ -684,6 +769,8 @@ void PromoteOverrides(Scene& scene, std::string_view id, const OverrideField* fi
     auto& overrides = instance.at("overrides");
     const auto name = instance.at("prefab").get<std::string>();
     auto& edits = overrides.at(relative);
+    if (edits.contains("parent") && (!field || field->name == "parent"))
+        throw std::invalid_argument("Parent overrides belong to the instance");
     if (!field)
     {
         Promote(doc.at("prefabs"), *scene.source, name, relative, edits);
@@ -729,7 +816,14 @@ void RevertOverride(Scene& scene, std::string_view id, std::string_view field)
     auto candidate = Encode(*it);
     const auto& key = selected.keys.front();
     CopyOverrideValue(candidate.at(key), scene.source->inherited.at(it->id).at(key), selected);
-    *it = Decode(candidate);
+    auto replacement = Decode(candidate);
+    if (key == "parent")
+    {
+        auto next = scene;
+        next.objects[static_cast<std::size_t>(it - scene.objects.begin())] = replacement;
+        Validate(next);
+    }
+    *it = std::move(replacement);
 }
 
 void ApplyOverrides(Scene& scene, std::string_view id)
@@ -742,7 +836,11 @@ void RevertOverrides(Scene& scene, std::string_view id)
     if (!IsPrefabObject(scene, id)) throw std::invalid_argument("Expected a prefab object");
     auto it = std::ranges::find(scene.objects, id, &Object::id);
     if (it == scene.objects.end()) throw std::invalid_argument("Missing object " + std::string(id));
-    *it = Decode(scene.source->inherited.at(it->id));
+    auto candidate = scene;
+    candidate.objects[static_cast<std::size_t>(it - scene.objects.begin())] =
+        Decode(scene.source->inherited.at(it->id));
+    Validate(candidate);
+    scene = std::move(candidate);
 }
 
 void Unpack(Scene& scene, std::string_view id)

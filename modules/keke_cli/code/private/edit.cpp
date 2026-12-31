@@ -34,6 +34,12 @@ void ApplyOperation(Scene& scene, const Json& op)
         scene.objects.push_back(std::move(added));
         return;
     }
+    if (kind == "restore")
+    {
+        CheckKeys(op, {"op", "object"});
+        RestorePrefabObject(scene, id);
+        return;
+    }
     if (object == scene.objects.end()) throw std::invalid_argument("Unknown object " + id);
     if (kind == "revert" || kind == "apply_override" || kind == "unpack")
     {
@@ -60,7 +66,7 @@ void ApplyOperation(Scene& scene, const Json& op)
         CheckKeys(op, {"op", "object"});
         if (std::ranges::find(scene.objects, id, &Object::parent) != scene.objects.end())
             throw std::invalid_argument("Move or delete children of " + id + " first");
-        scene.objects.erase(object);
+        DeleteSubtree(scene, id);
     }
     else if (kind == "reparent")
     {
