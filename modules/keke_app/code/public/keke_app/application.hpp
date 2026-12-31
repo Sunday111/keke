@@ -1,7 +1,8 @@
 #pragma once
-#include <keke_game/game.hpp>
+#include <keke_game/fixed_input.hpp>
 #include <keke_klvk/renderer.hpp>
 #include <klvk/application.hpp>
+#include <klvk/events/event_manager.hpp>
 namespace keke
 {
 class Application : public klvk::Application
@@ -19,6 +20,7 @@ protected:
     virtual void Update(V2 framebuffer);
     void Start(const Scene&);
     void ResetInput();
+    [[nodiscard]] std::uint64_t DroppedTicks() const { return ticks_.DroppedTicks(); }
     void Present(const Frame&, V2 origin, V2 extent);
     void Advance(V2 origin, V2 extent);
     std::unique_ptr<Game> game_;
@@ -33,9 +35,8 @@ protected:
 private:
     std::filesystem::path scene_;
     std::unique_ptr<Renderer> renderer_;
-    Input input_;
+    FixedInput ticks_;
+    klvk::events::EventSubscription focus_;
     bool cursor_ready_ = false;
-    std::uint64_t debt_ = 0;
-    std::optional<std::uint64_t> step_ns_;
 };
 }  // namespace keke

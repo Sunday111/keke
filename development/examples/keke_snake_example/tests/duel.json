@@ -1,0 +1,21 @@
+{
+    "version": 1,
+    "seed": 7,
+    "ticks": 241,
+    "inputs": [
+        {"tick": 1, "taps": ["M"]},
+        {"tick": 2, "taps": ["Space"]}
+    ],
+    "checks": [
+        {"tick": 1, "outcome": "running", "score": 0, "message": "Duel 29X15"},
+        {"tick": 2, "message": "3"},
+        {"tick": 61, "message": "3"},
+        {"tick": 62, "message": "2"},
+        {"tick": 121, "message": "2"},
+        {"tick": 122, "message": "1"},
+        {"tick": 181, "message": "1"},
+        {"tick": 182, "message": "Moving"},
+        {"tick": 240, "outcome": "running", "score": 0},
+        {"tick": 241, "outcome": "draw", "score": 0, "message": "Draw"}
+    ]
+}

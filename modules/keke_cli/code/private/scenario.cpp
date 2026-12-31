@@ -31,23 +31,9 @@ V2 Point(const Json& pair)
 
 Key ParseKey(std::string name)
 {
-    static constexpr std::array names{
-        "w",
-        "a",
-        "s",
-        "d",
-        "up",
-        "down",
-        "left",
-        "right",
-        "space",
-        "e",
-        "r",
-        "one",
-        "two",
-        "three",
-        "four",
-        "mouse"};
+    static constexpr std::array names{"w",     "a",     "s", "d",          "up",  "down", "left",
+                                      "right", "space", "e", "r",          "one", "two",  "three",
+                                      "four",  "m",     "g", "right_ctrl", "p",   "mouse"};
     static_assert(names.size() == static_cast<std::size_t>(Key::Count));
     for (auto& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     const auto found = std::ranges::find(names, name);
@@ -68,19 +54,32 @@ std::vector<Change> Inputs(const Json& inputs, std::uint64_t ticks)
     Input sample;
     for (const auto& item : inputs)
     {
-        CheckKeys(item, {"tick", "keys", "cursor", "delta"});
+        CheckKeys(item, {"tick", "keys", "taps", "cursor", "delta"});
         auto tick = Count(item.at("tick"), "input tick", ticks);
         if (!tick || (!result.empty() && result.back().tick >= tick))
             throw std::invalid_argument("Input ticks must strictly increase from tick 1 or later");
-        const auto previous = sample.held;
+        sample.ClearEdges();
         if (item.contains("keys"))
         {
             if (!item.at("keys").is_array()) throw std::invalid_argument("keys must be an array of key names");
-            sample.held.fill(false);
+            decltype(sample.held) held{};
             for (const auto& name : item.at("keys"))
-                sample.held[static_cast<std::size_t>(ParseKey(name.get<std::string>()))] = true;
+                held[static_cast<std::size_t>(ParseKey(name.get<std::string>()))] = true;
+            for (std::size_t i = 0; i < held.size(); ++i) sample.Set(static_cast<Key>(i), held[i]);
         }
-        for (std::size_t i = 0; i < previous.size(); ++i) sample.pressed[i] = sample.held[i] && !previous[i];
+        if (item.contains("taps"))
+        {
+            const auto& taps = item.at("taps");
+            if (!taps.is_array()) throw std::invalid_argument("taps must be an array of key names");
+            for (const auto& name : taps)
+            {
+                auto key = ParseKey(name.get<std::string>());
+                if (sample.Down(key) || sample.Pressed(key) || sample.Released(key))
+                    throw std::invalid_argument("Tap requires a distinct idle key");
+                sample.Set(key, true);
+                sample.Set(key, false);
+            }
+        }
         if (item.contains("cursor")) sample.cursor = Point(item.at("cursor"));
         sample.delta = item.contains("delta") ? Point(item.at("delta")) : V2{};
         result.push_back({tick, sample});
@@ -100,6 +99,9 @@ Json Observe(const Game& game, std::uint64_t tick)
     case Outcome::Lost:
         outcome = "lost";
         break;
+    case Outcome::Draw:
+        outcome = "draw";
+        break;
     case Outcome::Running:
         outcome = "running";
         break;
@@ -113,8 +115,8 @@ void ValidateCheck(const Json& check)
     if (!check.contains("outcome") && !check.contains("score") && !check.contains("message"))
         throw std::invalid_argument("Check requires an outcome, score or message");
     if (check.contains("outcome") && check.at("outcome") != "running" && check.at("outcome") != "won" &&
-        check.at("outcome") != "lost")
-        throw std::invalid_argument("Expected outcome running, won or lost");
+        check.at("outcome") != "lost" && check.at("outcome") != "draw")
+        throw std::invalid_argument("Expected outcome running, won, lost or draw");
     if (check.contains("score") && !check.at("score").is_number_integer())
         throw std::invalid_argument("Expected integer score");
     if (check.contains("message") && !check.at("message").is_string())
@@ -168,8 +170,7 @@ Json Simulate(const Scene& scene, const Json& scenario)
         {
             if (change != inputs.end() && change->tick == tick) input = (change++)->sample;
             game->Tick(input);
-            input.pressed.fill(false);
-            input.delta = {};
+            input.ClearEdges();
         }
         while (checkpoint != check_ticks.size() && check_ticks[checkpoint] == tick)
             Check(*game, tick, checks[checkpoint++]);

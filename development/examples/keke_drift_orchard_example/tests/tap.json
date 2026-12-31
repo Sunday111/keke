@@ -1,0 +1,10 @@
+{
+    "version": 1,
+    "ticks": 3,
+    "inputs": [{"tick": 1, "taps": ["Space"]}],
+    "checks": [
+        {"tick": 0, "message": "Shields 3   Sun +"},
+        {"tick": 1, "message": "Shields 3   Moon -"}
+    ],
+    "expect": {"message": "Shields 3   Moon -"}
+}

@@ -24,6 +24,21 @@ def capture(executable, scene, directory, editor, cycles, graphics):
             for offset, key in [(0, "f5"), (4, "f6"), (6, "f7"), (9, "f8")]:
                 press(base + offset, key)
         frames.extend([base + 2, base + 5, base + 8, base + 10])
+    elif scene.parent.name == "keke_snake_example":
+        for frame, key in [(2, "m"), (4, "g"), (6, "2"), (8, "space"), (10, "w"), (10, "down")]:
+            press(frame, key)
+        events.sort(key=lambda event: event["frame"])
+        frames.extend([3, 5, 7, 9, 69, 129, 189, 201])
+    elif scene.parent.name == "keke_twinforge_example":
+        for frame, keys in [(2, ["space"]), (4, ["e"]), (6, ["right_ctrl"]), (8, ["a", "right"]),
+                            (10, ["s", "down"]), (12, ["w", "up"])]:
+            for key in keys:
+                press(frame, key)
+            frames.append(frame + 1)
+        events.sort(key=lambda event: event["frame"])
+    elif scene.parent.name == "keke_emberwing_example":
+        press(2, "space")
+        frames.extend([3, 10])
     else:
         frames.append(3)
     shots = [directory / f"{executable.name}-{frame}.ppm" for frame in frames]
@@ -46,6 +61,27 @@ def capture(executable, scene, directory, editor, cycles, graphics):
     images = [p.read_bytes() for p in shots]
     if any(len(image) < 1280 * 720 * 3 or len(set(image[64::193])) < 8 for image in images):
         raise AssertionError(f"Blank or incomplete frame in {executable.name}")
+    if not editor and scene.parent.name == "keke_snake_example":
+        if any(a == b for a, b in zip(images, images[1:])):
+            raise AssertionError("Snake ignored a mode, grid, style, start or movement input")
+        before, after = (shot[-1280 * 720 * 3:] for shot in images[-2:])
+        for x, y in [(520, 336), (760, 384)]:
+            offset = (1280 * y + x) * 3
+            if before[offset:offset+3] == after[offset:offset+3]:
+                raise AssertionError("Snake duel failed to steer both heads independently")
+    if not editor and scene.parent.name == "keke_twinforge_example":
+        def falling(image, x):
+            pixels = image[-1280 * 720 * 3:]
+            return b"".join(pixels[(row * 1280 + x) * 3:(row * 1280 + x + 256) * 3] for row in range(72, 230))
+
+        for x, rotation in [(384, 2), (640, 3)]:
+            steps = [falling(image, x) for image in images]
+            for i in range(2, 7):
+                if (steps[i] != steps[i-1]) != (i == rotation or i >= 4):
+                    raise AssertionError(f"Unexpected Twinforge piece movement at x={x}, frame {frames[i]}")
+    if not editor and scene.parent.name == "keke_emberwing_example":
+        if images[0][:1280*200*3] == images[1][:1280*200*3]:
+            raise AssertionError("Emberwing ignored the launch input")
     if editor:
         # The mode label lives in the second toolbar row.
         def toolbar(image):
@@ -170,16 +206,16 @@ def main():
     if options.cycles < 1:
         parser.error("Use a positive number of cycles")
     with tempfile.TemporaryDirectory(prefix="keke-desktop-") as scratch:
-        for slug in ("drift_orchard", "lantern_vault", "switchyard"):
+        for slug in ("keke_drift_orchard_example", "keke_lantern_vault_example", "keke_switchyard_example", "keke_snake_example", "keke_emberwing_example", "keke_twinforge_example"):
             source = ROOT / "development/examples" / slug / "content" / slug
             scene = copytree(source, Path(scratch) / slug, ignore=ignore_patterns(".keke")) / "scene.json"
             for host in ("editor", "player"):
                 executable = options.bin.resolve() / f"{slug}_{host}"
                 capture(executable, scene, Path(scratch), host == "editor", options.cycles, graphics)
-                if slug == "drift_orchard":
+                if slug == "keke_drift_orchard_example":
                     check_settings(executable, scene, Path(scratch), graphics)
-            if slug == "switchyard":
-                check_diagnostics(options.bin.resolve() / "switchyard_editor", scene, Path(scratch), graphics)
+            if slug == "keke_switchyard_example":
+                check_diagnostics(options.bin.resolve() / "keke_switchyard_example_editor", scene, Path(scratch), graphics)
             print(f"{slug} desktop passed")
 
 

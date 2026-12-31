@@ -94,13 +94,31 @@ enum class Key
     Two,
     Three,
     Four,
+    M,
+    G,
+    RightCtrl,
+    P,
     Mouse,
     Count
 };
 struct Input
 {
-    std::array<bool, static_cast<std::size_t>(Key::Count)> held{}, pressed{};
+    std::array<bool, static_cast<std::size_t>(Key::Count)> held{}, pressed{}, released{};
     V2 cursor{}, delta{};
+    void Set(Key key, bool down)
+    {
+        auto i = static_cast<std::size_t>(key);
+        if (held.at(i) == down) return;
+        held[i] = down;
+        (down ? pressed : released)[i] = true;
+    }
+    void ClearEdges()
+    {
+        pressed.fill(false);
+        released.fill(false);
+        delta = {};
+    }
+    bool Released(Key key) const { return released[static_cast<std::size_t>(key)]; }
     bool Down(Key key) const { return held[static_cast<std::size_t>(key)]; }
     bool Pressed(Key key) const { return pressed[static_cast<std::size_t>(key)]; }
 };
@@ -143,7 +161,8 @@ enum class Outcome
 {
     Running,
     Won,
-    Lost
+    Lost,
+    Draw
 };
 struct Status
 {

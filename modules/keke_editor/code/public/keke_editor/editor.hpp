@@ -33,6 +33,7 @@ public:
     void PrepareView(Frame& frame);
     bool CameraChanged() const;
     Scene draft;
+    std::uint64_t dropped_ticks{};
     bool external_player = false;
     V2 origin{}, extent{};
     Action

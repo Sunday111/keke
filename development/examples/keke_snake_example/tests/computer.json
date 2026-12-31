@@ -1,0 +1,15 @@
+{
+    "version": 1,
+    "seed": 7,
+    "ticks": 278,
+    "inputs": [
+        {"tick": 1, "taps": ["M"]},
+        {"tick": 2, "taps": ["M"]},
+        {"tick": 3, "taps": ["Space", "W", "Down"]}
+    ],
+    "checks": [
+        {"tick": 2, "message": "CPU 29X15", "outcome": "running", "score": 0},
+        {"tick": 242, "message": "Moving", "outcome": "running", "score": 1},
+        {"tick": 278, "message": "P2 wins", "outcome": "lost", "score": 1}
+    ]
+}

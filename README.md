@@ -9,8 +9,8 @@ The desktop build targets Linux x86-64. Install [YAE](https://github.com/Sunday1
 From this directory, build the separate player first so **Run** can find it beside the editor.
 
 ```sh
-yae build drift_orchard_player
-yae run drift_orchard_editor
+yae build keke_drift_orchard_example_player
+yae run keke_drift_orchard_example_editor
 ```
 
 Select an object in **Hierarchy**, change its position in **Inspector**, then press **F5**. Play takes a snapshot including unsaved changes. **F6** pauses or resumes, **F7** advances one tick while paused and **F8** stops. The authored state survives Stop. **Run** launches a separate player process. Use trusted native code in either mode.
@@ -19,11 +19,20 @@ Use the wheel to zoom, middle-drag to pan, right-drag to orbit in 3D, **F** to f
 
 | Target prefix | Game | Controls |
 | --- | --- | --- |
-| `drift_orchard` | Gather drifting seeds in a 2D orchard | WASD to steer, Space to reverse polarity, R to replay |
-| `lantern_vault` | Redirect light through 3D puzzle chambers | WASD to walk, drag to look, E to rotate, R to reset |
-| `switchyard` | Route trains with a 2D switchboard and 3D railway | Click or use 1–3 to switch, A/D to pan, R to restart |
+| `keke_snake_example` | Retro Snake with solo, local duel and CPU rival modes | M mode, G grid, Space start, WASD and arrows, 1–3 palette |
+| `keke_twinforge_example` | Shared falling-block board, solo or with a human or AI partner | WASD and E, arrows and Right Ctrl, P pause, R reset |
+| `keke_emberwing_example` | Fly through a moonlit mountain pass | Space or click to flap, E pause, R reset |
+| `keke_drift_orchard_example` | Gather drifting seeds in a 2D orchard | WASD to steer, Space to reverse polarity, R to replay |
+| `keke_lantern_vault_example` | Redirect light through 3D puzzle chambers | WASD to walk, drag to look, E to rotate, R to reset |
+| `keke_switchyard_example` | Route trains with a 2D switchboard and 3D railway | Click or use 1–3 to switch, A/D to pan, R to restart |
 
 Open **Diagnostics** beside **Profiler** in the bottom dock for klvk CPU recording and Speedscope export. Drag the tab into the centre to float it. Drag its title bar to move it, or drag the tab back to a dock. **Reset layout** restores the default positions. Scripted runs omit the panel unless `show_diagnostic_window` is enabled.
+
+Run `yae run keke_snake_example_player` or `yae run keke_emberwing_example_player`. Both games support E to pause and R to reset. In a Snake duel, player one uses WASD and player two uses the arrows. See [Snake controls](development/examples/keke_snake_example/content/keke_snake_example/controls.md) and [Emberwing controls](development/examples/keke_emberwing_example/content/keke_emberwing_example/controls.md) for scoring and editable settings.
+
+Run `yae run keke_twinforge_example_player` to build rows together. In Twinforge and Snake, press **M** before starting to choose solo, local multiplayer or a computer in the second seat. Press **Space** to start. See [Twinforge controls](development/examples/keke_twinforge_example/content/keke_twinforge_example/controls.md) for drop keys and scoring.
+
+The editor loads an optional [Kiki style override](development/examples/keke_snake_example/content/keke_snake_example/editor.style.json) beside the scene. The Snake editor uses green phosphor colours. The game draws its own pixel lettering and scanlines through the [arcade drawing helpers](development/keke_example_support/code/public/keke_example_support/canvas.hpp). Change the cabinet's palette and scanlines in the Inspector to compare styles before Play.
 
 Append `_editor`, `_player` or `_cli` to a prefix. Lantern Vault registers a custom light paths panel. The examples live in [development/examples](development/examples). Edit source content there. The build may replace staged files under `build/bin/content`.
 
@@ -34,8 +43,8 @@ The editor and player support Vulkan and desktop OpenGL 4.5 Core in the same exe
 To inspect a device or try a specific API for one launch, use the player built above.
 
 ```sh
-./build/bin/drift_orchard_player --klvk graphics --json
-./build/bin/drift_orchard_player --klvk run --api opengl
+./build/bin/keke_drift_orchard_example_player --klvk graphics --json
+./build/bin/keke_drift_orchard_example_player --klvk run --api opengl
 ```
 
 An explicit API requires a compatible device for that API. Use `--api auto` to restore automatic selection for one launch.
@@ -43,9 +52,9 @@ An explicit API requires a compatible device for that API. Use `--api auto` to r
 ## Work without a window
 
 ```sh
-yae build drift_orchard_cli
-./build/bin/drift_orchard_cli --help
-./build/bin/drift_orchard_cli scenario run development/examples/drift_orchard/tests/win.json --json
+yae build keke_drift_orchard_example_cli
+./build/bin/keke_drift_orchard_example_cli --help
+./build/bin/keke_drift_orchard_example_cli scenario run development/examples/keke_drift_orchard_example/tests/win.json --json
 ```
 
 The CLI reads saved files. Use revision checks when applying changes. [AGENTS.md](AGENTS.md) indexes the repository skills for authors and agents, including scene editing, testing and visual debugging.
@@ -58,6 +67,12 @@ cd ../beacon
 yae build beacon_cli
 ./build/bin/beacon_cli scenario run tests/scenarios/smoke.json --json
 ```
+
+## Simulation time
+
+Play and the standalone player run at 60 simulation ticks per second. Each frame runs at most five ticks. The Profiler shows the number of whole ticks discarded during the current Play session. Pausing clears pending input and fractional time. Headless scenarios advance exactly the requested number of ticks.
+
+Use [FixedInput](modules/keke_game/code/public/keke_game/fixed_input.hpp) to drive a game from elapsed nanoseconds. Supply key changes in chronological order relative to the frame start. A change exactly on a tick boundary applies to the following tick. A short tap sets both `Pressed` and `Released` while `Down` stays false. The desktop host samples Kiki once per frame. For reproducible gameplay, use [tick-based scenarios](.agents/skills/keke-game-testing/SKILL.md).
 
 ## Module boundaries
 
@@ -79,7 +94,7 @@ See the [scene schema](documentation/schema.md), [visual authoring guide](docume
 The default YAE targets are small CPU checks. For the full quick suite, build the targets in the [workflow](.github/workflows/tests.yml) and run from the engine root.
 
 ```sh
-for suite in world scene spatial editor assets import render; do
+for suite in world input scene spatial editor assets import render; do
     ./build/bin/keke_${suite}_tests || exit 1
 done
 python3 tools/test_create_game.py

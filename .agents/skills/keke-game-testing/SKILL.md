@@ -26,6 +26,6 @@ Start from a passing scenario for that scene. A short test for a game starting i
 }
 ```
 
-A check at tick 0 observes initial state. Input events start at 1 and require strictly increasing tick numbers. Each `keys` list replaces all held keys. Include held movement when adding a press. Release between separate presses. The optional `cursor` value persists and `delta` lasts one tick. Both take two numbers.
+A check at tick 0 observes initial state. Input events start at 1 and require strictly increasing tick numbers. Each `keys` list replaces all held keys. Include held movement when adding a press. Release between separate presses. Use `"taps": ["Space"]` for a press and release within one tick. Tap each idle key at most once per tick. The optional `cursor` value persists and `delta` lasts one tick. Both take two numbers.
 
-Assert a game-specific result using `score`, `outcome` (running, won or lost) or a stable `message`. Use chronological `checks` to narrow a regression. A mismatch identifies the first failed assertion, which may be later than the first incorrect tick. Add an earlier observation or bisect the interval. Keep the seed and scene revision fixed.
+Assert a game-specific result using `score`, `outcome` (running, won, lost or draw) or a stable `message`. Use chronological `checks` to narrow a regression. A mismatch identifies the first failed assertion, which may be later than the first incorrect tick. Add an earlier observation or bisect the interval. Keep the seed and scene revision fixed.

@@ -5,7 +5,7 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/main.cpp)
 add_executable(keke_soak_tests ${module_source_files})
 set_generic_compiler_options(keke_soak_tests PRIVATE)
-target_link_libraries(keke_soak_tests PRIVATE drift_orchard
+target_link_libraries(keke_soak_tests PRIVATE keke_drift_orchard_example
                                               keke_world
                                               keke_scene
                                               clip)

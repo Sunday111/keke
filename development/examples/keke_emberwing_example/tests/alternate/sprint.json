@@ -1,0 +1,14 @@
+{
+    "version": 1,
+    "seed": 7,
+    "ticks": 134,
+    "inputs": [
+        {"tick": 1, "taps": ["Space"]},
+        {"tick": 35, "taps": ["Space"]},
+        {"tick": 69, "taps": ["Space"]},
+        {"tick": 103, "taps": ["Space"]}
+    ],
+    "checks": [
+        {"tick": 134, "outcome": "won", "score": 1, "message": "Pass cleared"}
+    ]
+}

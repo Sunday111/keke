@@ -1,0 +1,15 @@
+{
+    "version": 1,
+    "seed": 7,
+    "ticks": 81,
+    "inputs": [
+        {"tick": 1, "taps": ["Mouse"]},
+        {"tick": 81, "taps": ["R"]}
+    ],
+    "checks": [
+        {"tick": 0, "outcome": "running", "score": 0, "message": "Ready"},
+        {"tick": 1, "outcome": "running", "score": 0, "message": "Flying"},
+        {"tick": 80, "outcome": "lost", "score": 0, "message": "Out of sky"},
+        {"tick": 81, "outcome": "running", "score": 0, "message": "Ready"}
+    ]
+}

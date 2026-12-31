@@ -1,0 +1,19 @@
+{
+    "version": 1,
+    "seed": 7,
+    "ticks": 11,
+    "inputs": [
+        {"tick": 1, "taps": ["Space", "W"]},
+        {"tick": 4, "taps": ["Up"]},
+        {"tick": 5, "taps": ["R"]},
+        {"tick": 6, "taps": ["M", "Space", "W", "Up", "Right_Ctrl"]}
+    ],
+    "checks": [
+        {"tick": 0, "message": "CO-OP", "outcome": "running", "score": 0},
+        {"tick": 1, "message": "Left locked", "outcome": "running", "score": 0},
+        {"tick": 4, "message": "Goal reached", "outcome": "won", "score": 100},
+        {"tick": 5, "message": "CO-OP", "outcome": "running", "score": 0},
+        {"tick": 6, "message": "Left locked", "outcome": "running", "score": 0},
+        {"tick": 11, "message": "Goal reached", "outcome": "won", "score": 100}
+    ]
+}

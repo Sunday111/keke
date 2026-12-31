@@ -1,0 +1,14 @@
+{
+    "version": 1,
+    "seed": 7,
+    "ticks": 101,
+    "inputs": [
+        {"tick": 1, "taps": ["Space"]},
+        {"tick": 2, "taps": ["E"]},
+        {"tick": 100, "taps": ["E"]}
+    ],
+    "checks": [
+        {"tick": 99, "outcome": "running", "score": 0, "message": "Paused"},
+        {"tick": 101, "outcome": "running", "score": 0, "message": "Flying"}
+    ]
+}

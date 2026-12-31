@@ -26,7 +26,7 @@ The world cases use 1,000, 10,000 and 100,000 movers in chains of up to 16. The 
 
 ## Repeated Play sessions
 
-The soak test loads the staged Drift Orchard scene beside the test executable. To check a source copy, add `--project development/examples/drift_orchard/content/drift_orchard/scene.json`. The test expects the standard basket and seed layout.
+The soak test loads the staged Drift Orchard scene beside the test executable. To check a source copy, add `--project development/examples/keke_drift_orchard_example/content/keke_drift_orchard_example/scene.json`. The test expects the standard basket and seed layout.
 
 It changes the basket's speed in memory, starts a fresh native game from a snapshot, moves for 60 ticks, checks collection and sprite extraction, restarts and discards the game. Each iteration checks the snapshot and draft revisions. The saved file's revision must match after the run. Failures return a nonzero exit status.
 

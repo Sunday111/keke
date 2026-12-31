@@ -3,7 +3,7 @@
     "Dependencies": {
         "Public": [],
         "Private": [
-            "drift_orchard",
+            "keke_drift_orchard_example",
             "keke_world",
             "keke_scene",
             "clip"

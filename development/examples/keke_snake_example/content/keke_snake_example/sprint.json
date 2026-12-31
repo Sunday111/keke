@@ -1,0 +1,17 @@
+{
+    "name": "Snake Sprint",
+    "objects": [
+        {
+            "id": "board",
+            "name": "Arcade cabinet",
+            "properties": {
+                "computer": 0, "players": 1,
+                "grid": 2,
+                "palette": 1,
+                "scanlines": 1,
+                "step_ticks": 12,
+                "target": 1
+            }
+        }
+    ]
+}

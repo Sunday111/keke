@@ -22,14 +22,21 @@ jobs:
         working-directory: project
         run: |
           ../yae/yae configure --cloned_repositories_dir "$GITHUB_WORKSPACE/repos"
-          ninja -C build -j 3 keke_world_tests keke_spatial_tests keke_scene_tests keke_editor_tests keke_assets_tests keke_render_tests keke_import_tests drift_orchard_cli switchyard_cli lantern_vault_cli drift_orchard_editor switchyard_editor lantern_vault_editor drift_orchard_player switchyard_player lantern_vault_player
+          set -- keke_world_tests keke_input_tests keke_spatial_tests keke_scene_tests \
+            keke_editor_tests keke_assets_tests keke_render_tests keke_import_tests
+          for game in drift_orchard switchyard lantern_vault snake emberwing twinforge; do
+            for host in cli editor player; do
+              set -- "$@" "keke_${game}_example_${host}"
+            done
+          done
+          ninja -C build -j 3 "$@"
           git config --global --add safe.directory "$GITHUB_WORKSPACE/project"
           git diff --exit-code -- '*/CMakeLists.txt'
           python3 tools/check_root_cmake.py
       - name: CPU and offscreen checks
         working-directory: project
         run: |
-          for suite in world scene spatial editor assets import render; do
+          for suite in world input scene spatial editor assets import render; do
             ./build/bin/keke_${suite}_tests
           done
           LIBGL_ALWAYS_SOFTWARE=1 ./build/bin/keke_render_tests --api opengl

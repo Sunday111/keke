@@ -7,7 +7,7 @@ Use the YAE project root for commands. Edit source content under `development/ex
 For the skill examples, choose the relevant game and scenario. This setup targets Drift Orchard.
 
 ```sh
-SLUG=drift_orchard
+SLUG=keke_drift_orchard_example
 GAME="./build/bin/${SLUG}_cli"
 SCENE="development/examples/$SLUG/content/$SLUG/scene.json"
 SCENARIO="development/examples/$SLUG/tests/win.json"

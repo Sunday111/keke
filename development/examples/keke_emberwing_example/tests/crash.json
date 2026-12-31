@@ -1,0 +1,16 @@
+{
+    "version": 1,
+    "seed": 7,
+    "ticks": 122,
+    "inputs": [
+        {"tick": 1, "taps": ["Space"]},
+        {"tick": 35, "taps": ["Space"]},
+        {"tick": 69, "taps": ["Space"]},
+        {"tick": 78, "taps": ["Space"]},
+        {"tick": 88, "taps": ["Space"]}
+    ],
+    "checks": [
+        {"tick": 104, "outcome": "running", "score": 0},
+        {"tick": 122, "outcome": "lost", "score": 0, "message": "Crystal hit"}
+    ]
+}

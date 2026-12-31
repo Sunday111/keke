@@ -1,0 +1,19 @@
+{
+    "version": 1,
+    "seed": 7,
+    "ticks": 235,
+    "inputs": [
+        {"tick": 1, "taps": ["Space"]},
+        {"tick": 35, "taps": ["Space"]},
+        {"tick": 69, "taps": ["Space"]},
+        {"tick": 103, "taps": ["Space"]},
+        {"tick": 137, "taps": ["Space"]},
+        {"tick": 171, "taps": ["Space"]},
+        {"tick": 205, "taps": ["Space"]}
+    ],
+    "checks": [
+        {"tick": 133, "outcome": "running", "score": 0},
+        {"tick": 134, "outcome": "running", "score": 1},
+        {"tick": 235, "outcome": "running", "score": 2}
+    ]
+}

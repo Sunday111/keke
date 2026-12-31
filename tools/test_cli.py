@@ -10,7 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "development/examples"
-GAMES = ("drift_orchard", "lantern_vault", "switchyard")
+GAMES = ("keke_drift_orchard_example", "keke_lantern_vault_example", "keke_switchyard_example", "keke_snake_example", "keke_emberwing_example", "keke_twinforge_example")
 
 
 def run(cli, *args, status=0):
@@ -40,10 +40,10 @@ def scenarios(bin_dir):
 
 
 def transactions(bin_dir, temp):
-    cli = bin_dir / "drift_orchard_cli"
+    cli = bin_dir / "keke_drift_orchard_example_cli"
     scene = temp / "scene.json"
     request = temp / "changes.json"
-    shutil.copyfile(EXAMPLES / "drift_orchard/content/drift_orchard/scene.json", scene)
+    shutil.copyfile(EXAMPLES / "keke_drift_orchard_example/content/keke_drift_orchard_example/scene.json", scene)
 
     def call(*args, status=0):
         return run(cli, *args, "--project", scene, status=status)
@@ -92,17 +92,20 @@ def transactions(bin_dir, temp):
         raise AssertionError("Did not identify the first failed assertion")
     request.write_text('{"ticks":1,"ticks":2,"expect":{"outcome":"lost"}}')
     call("scenario", "run", request, status=3)
+    for change in ({"taps": "W"}, {"taps": ["W", "w"]}, {"keys": ["W"], "taps": ["W"]}):
+        request.write_text(json.dumps({"ticks": 1, "inputs": [{"tick": 1, **change}]}))
+        call("scenario", "run", request, status=3)
     call("simulate", "--ticks", "-1", status=2)
     call("scenario", "run", temp / "missing.json", status=6)
     print("Transaction and diagnostic checks passed")
 
 
 def prefabs(bin_dir, temp):
-    cli = bin_dir / "lantern_vault_cli"
+    cli = bin_dir / "keke_lantern_vault_example_cli"
     scene = temp / "scene.json"
     request = temp / "changes.json"
     for operation in ("revert", "apply_override", "unpack"):
-        shutil.copyfile(EXAMPLES / "lantern_vault/content/lantern_vault/scene.json", scene)
+        shutil.copyfile(EXAMPLES / "keke_lantern_vault_example/content/keke_lantern_vault_example/scene.json", scene)
         request.write_text(json.dumps({"version": 1, "operations": [{"op": operation, "object": "ice/case"}]}))
         run(cli, "prefab", "inspect", "Lantern", "--project", scene)
         apply = ("scene", "apply", request, "--project", scene)
@@ -115,10 +118,10 @@ def prefabs(bin_dir, temp):
 
 
 def assets(bin_dir, temp):
-    cli = bin_dir / "lantern_vault_cli"
-    content = temp / "content" / "lantern_vault"
+    cli = bin_dir / "keke_lantern_vault_example_cli"
+    content = temp / "content" / "keke_lantern_vault_example"
     content.mkdir(parents=True)
-    source = EXAMPLES / "lantern_vault/content/lantern_vault"
+    source = EXAMPLES / "keke_lantern_vault_example/content/keke_lantern_vault_example"
     scene = content / "scene.json"
     shutil.copyfile(source / "scene.json", scene)
     shutil.copyfile(source / "arch.obj", content / "arch.obj")

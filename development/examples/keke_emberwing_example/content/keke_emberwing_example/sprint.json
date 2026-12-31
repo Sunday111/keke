@@ -1,0 +1,16 @@
+{
+    "name": "Emberwing Sprint",
+    "objects": [
+        {
+            "id": "flight",
+            "name": "Twilight pass",
+            "properties": {
+                "gravity": 0.36,
+                "lift": 6.3,
+                "gap": 218,
+                "scroll": 4,
+                "target": 1
+            }
+        }
+    ]
+}

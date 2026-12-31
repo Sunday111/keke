@@ -1,0 +1,13 @@
+{
+    "palette": {
+        "panel": [10, 29, 29, 255],
+        "bar": [14, 45, 42],
+        "window_border": [123, 210, 148],
+        "field": [26, 62, 53],
+        "hover": [41, 89, 71],
+        "accent": [41, 101, 74],
+        "text": [204, 252, 181],
+        "invalid": [255, 134, 105]
+    },
+    "metrics": {"window_border_width": 2, "focus_thickness": 2}
+}

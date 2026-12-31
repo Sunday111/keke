@@ -1,0 +1,28 @@
+{
+    "version": 1,
+    "seed": 7,
+    "ticks": 17,
+    "inputs": [
+        {"tick": 1, "taps": ["Space", "W", "Up"]},
+        {"tick": 2, "taps": ["W", "Up"]},
+        {"tick": 3, "taps": ["W", "Up"]},
+        {"tick": 4, "taps": ["W", "Up"]},
+        {"tick": 5, "taps": ["W", "Up"]},
+        {"tick": 6, "taps": ["W", "Up"]},
+        {"tick": 7, "taps": ["W", "Up"]},
+        {"tick": 8, "taps": ["W", "Up"]},
+        {"tick": 9, "taps": ["W", "Up"]},
+        {"tick": 10, "taps": ["W", "Up"]},
+        {"tick": 11, "taps": ["W", "Up"]},
+        {"tick": 12, "taps": ["W", "Up"]},
+        {"tick": 13, "taps": ["W", "Up"]},
+        {"tick": 14, "taps": ["W", "Up"]},
+        {"tick": 15, "taps": ["W", "Up"]},
+        {"tick": 16, "taps": ["W", "Up"]},
+        {"tick": 17, "taps": ["R"]}
+    ],
+    "checks": [
+        {"tick": 16, "message": "Overflow", "outcome": "lost", "score": 0},
+        {"tick": 17, "message": "CO-OP", "outcome": "running", "score": 0}
+    ]
+}
