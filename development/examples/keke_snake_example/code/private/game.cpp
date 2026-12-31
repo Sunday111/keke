@@ -140,6 +140,7 @@ public:
         };
         steer(riders[0], Key::W, Key::S, Key::A, Key::D);
         steer(riders[players - 1], Key::Up, Key::Down, Key::Left, Key::Right);
+        if (!Countdown().empty()) return;
         if (++counter < Period()) return;
         counter = 0;
         Move();
@@ -148,17 +149,22 @@ public:
     Status Inspect() const override
     {
         if (state.outcome != Outcome::Running) return state;
-        return {
-            Outcome::Running,
-            state.score,
-            paused    ? "Paused"
-            : started ? "Moving"
-                      : (players == 1 ? "Solo " : "Duel ") + board.Size()};
+        if (paused) return {Outcome::Running, state.score, "Paused"};
+        if (auto digit = Countdown(); !digit.empty()) return {Outcome::Running, state.score, std::string(digit)};
+        return {Outcome::Running, state.score, started ? "Moving" : (players == 1 ? "Solo " : "Duel ") + board.Size()};
     }
 
     void Draw(Frame& frame) const override;
 
 private:
+    std::string_view Countdown() const
+    {
+        constexpr std::uint64_t ticksPerSecond = 60;
+        constexpr std::string_view digits = "321";
+        if (players != 2 || time == 0 || time > digits.size() * ticksPerSecond) return {};
+        return digits.substr((time - 1) / ticksPerSecond, 1);
+    }
+
     int Period() const { return std::max(3, interval - state.score / 3); }
     void Reset()
     {
@@ -326,7 +332,14 @@ void Snake::Draw(Frame& frame) const
             c.Rect(h + (forward * 5.f + side * (sign * 8.f)) * scale, V2{6, 6} * scale, p.black);
         if (time % 48 < 24) c.Rect(h + forward * (20.f * scale), V2{7, 7} * scale, p.fruit);
     }
-    if (!started || paused || state.outcome != Outcome::Running)
+    if (auto digit = Countdown(); !digit.empty() && !paused)
+    {
+        c.Rect({640, 198}, {136, 136}, p.dim);
+        c.Rect({640, 198}, {128, 128}, p.black);
+        c.Text({640, 149}, digit, 14, p.bright);
+        c.Text({640, 510}, "P1 WASD    P2 ARROWS", 3, p.light);
+    }
+    else if (!started || paused || state.outcome != Outcome::Running)
     {
         const auto title = !started                         ? "PRESS SPACE"
                            : paused                         ? "PAUSED"

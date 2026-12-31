@@ -28,7 +28,7 @@ def capture(executable, scene, directory, editor, cycles, graphics):
         for frame, key in [(2, "m"), (4, "g"), (6, "2"), (8, "space"), (10, "w"), (10, "down")]:
             press(frame, key)
         events.sort(key=lambda event: event["frame"])
-        frames.extend([3, 5, 7, 9, 16])
+        frames.extend([3, 5, 7, 9, 69, 129, 189, 196])
     elif scene.parent.name == "keke_emberwing_example":
         press(2, "space")
         frames.extend([3, 10])

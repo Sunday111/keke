@@ -1,6 +1,6 @@
 # Snake
 
-Before starting, use M for solo or a two-player duel. G cycles through 19×11, 29×15 and 43×23. Space or a click starts play.
+Before starting, use M for solo or a two-player duel. G cycles through 19×11, 29×15 and 43×23. Press Space or click to start. Solo starts immediately. In a duel, both snakes wait for a three-second countdown. You can queue turns during the countdown.
 
 - Steer with WASD or the arrows in solo. In a duel, player one has WASD and player two has the arrows.
 - Eat apples to grow. The pace increases every three apples. Turns queue two deep. Direct reversals are ignored.
