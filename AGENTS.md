@@ -34,4 +34,4 @@ yae build "${SLUG}_cli"
 
 ## Reference material
 
-The gameplay contract is in [game.hpp](runtime/modules/keke_game/code/public/keke_game/game.hpp). The [world API](runtime/modules/keke_world/code/public/keke_world/world.hpp) describes object and component lifetime. [Scene operations](authoring/modules/keke_scene/code/public/keke_scene/scene.hpp) apply to authored data.
+The gameplay contract is in [game.hpp](modules/keke_game/code/public/keke_game/game.hpp). The [world API](modules/keke_world/code/public/keke_world/world.hpp) describes object and component lifetime. [Scene operations](modules/keke_scene/code/public/keke_scene/scene.hpp) apply to authored data.

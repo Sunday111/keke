@@ -3,7 +3,7 @@
     "Dependencies": {
         "Public": [],
         "Private": [
-            "keke_desktop",
+            "keke_app",
             "drift_orchard"
         ]
     }

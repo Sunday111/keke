@@ -27,8 +27,13 @@ class ProjectCreation(unittest.TestCase):
             project = self.root / f"Beacon {style}"
             self.generate("beacon", "--template", style, "--output", project)
             manifest = json.loads((project / "game.keke.json").read_text())
+            package = json.loads((project / "beacon.package.json").read_text())
+            self.assertIn("keke", package["dependencies"]["packages"][0]["packages"])
             ids.add(manifest["id"])
             self.assertTrue((project / manifest["scene"]).is_file())
+            rendering = project / manifest["rendering"]
+            self.assertEqual(rendering, (project / manifest["scene"]).with_name("rendering.json"))
+            self.assertEqual(json.loads(rendering.read_text()), {"version": 1, "backend": "auto", "features": {}})
             for target in manifest["targets"].values():
                 self.assertTrue((project / "modules" / target / f"{target}.module.json").is_file())
             code = (project / "modules/beacon_gameplay/code/private/game.cpp").read_text()

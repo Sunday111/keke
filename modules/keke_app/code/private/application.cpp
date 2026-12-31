@@ -1,0 +1,218 @@
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <keke_app/application.hpp>
+#include <keke_app/host.hpp>
+#include <keke_scene/scene.hpp>
+#include <keke_scene/visuals.hpp>
+#include <klvk/platform/os/os.hpp>
+#include <klvk/run_config.hpp>
+#include <klvk/window.hpp>
+#include <nlohmann/json.hpp>
+namespace keke
+{
+int Application::Launch(int argc, char** argv, std::string_view slug)
+{
+    bool report_project_error = false;
+    try
+    {
+        auto args = klvk::ParseRunArguments(
+            argc,
+            argv,
+            [](clip::Command& c)
+            {
+                c.Option("--project", "FILE", "Path to an authored scene")
+                    .Option("--scene", "FILE", "Alternate scene")
+                    .Option("--snapshot", "FILE", "Play a saved snapshot")
+                    .Option("--asset-root", "DIR", "Scene assets for a detached snapshot")
+                    .Option("--selection", "ID", "Restore editor selection")
+                    .Option("--seed", "N", "Simulation seed");
+            });
+        if (args.help.empty())
+        {
+            report_project_error = args.graphics_json;
+            auto& cli = args.application_arguments;
+            scene_ = std::filesystem::path(slug) / "scene.json";
+            bool supplied = false;
+            for (auto name : {"--scene", "--project", "--snapshot"})
+                if (auto path = cli.Get(name))
+                {
+                    if (supplied) throw std::invalid_argument("Supply one scene path");
+                    supplied = true;
+                    scene_ = std::filesystem::absolute(*path);
+                }
+            if (auto root = cli.Get("--asset-root"))
+            {
+                if (!cli.Contains("--snapshot")) throw std::invalid_argument("--asset-root requires --snapshot");
+                asset_root_ = std::filesystem::absolute(*root);
+            }
+            if (auto value = cli.Get("--seed")) seed_ = clip::ParseNumber<std::uint64_t>(*value, "--seed");
+            if (args.config) step_ns_ = args.config->clock.fixed_step_ns;
+            if (auto id = cli.Get("--selection")) initial_selection_ = *id;
+            if (!scene_.is_absolute()) scene_ = klvk::os::GetExecutableDir() / "content" / scene_;
+            scene_ = ResolveScene(scene_);
+            args.rendering_path = (asset_root_.empty() ? scene_.parent_path() : asset_root_) / "rendering.json";
+        }
+        report_project_error = false;
+        RunWithArguments(std::move(args));
+        return 0;
+    }
+    catch (const std::exception& error)
+    {
+        if (report_project_error)
+            std::cout << nlohmann::json{{"version", 1}, {"accepted", false}, {"error", error.what()}}.dump() << '\n';
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}
+void Application::Initialize()
+{
+    klvk::Application::Initialize();
+    SetClearColor({.028f, .045f, .072f, 1.f});
+    SetTargetFramerate(60);
+    renderer_ = std::make_unique<Renderer>(*this);
+    Open(scene_);
+}
+void Application::Open(const std::filesystem::path& path)
+{
+    auto scene = LoadScene(path);
+    if (asset_root_.empty()) asset_root_ = path.parent_path();
+    GetWindow().SetTitle(scene.name.c_str());
+    Start(scene);
+}
+void Application::ResetInput()
+{
+    input_ = {};
+    cursor_ready_ = false;
+    debt_ = 0;
+}
+void Application::Start(const Scene& scene)
+{
+    Validate(scene);
+    extras_ = {};
+    AppendVisuals(extras_, scene, asset_root_);
+    sprite_owners_.clear();
+    mesh_owners_.clear();
+    for (const auto& item : scene.objects)
+        if (item.visual && Active(scene, item))
+            (item.visual->kind == VisualKind::Mesh ? mesh_owners_ : sprite_owners_).push_back(item.id);
+    game_ = CreateGame(scene, seed_);
+    ResetInput();
+}
+void Application::Advance(V2 origin, V2 extent)
+{
+    if (extent.x() <= 0 || extent.y() <= 0) return;
+    const auto& ui = GetUi();
+    const V2 local = ui.MousePosition() - origin;
+    const bool inside = !ui.OverlayCapturesMouse() && !ui.IsActive() && kiki::Rect{{}, extent}.Contains(local);
+    const bool keyboard = !ui.WantsKeyboard();
+    auto cursor = V2{local.x() * 1280 / extent.x(), local.y() * 720 / extent.y()};
+    if (cursor_ready_ && inside) input_.delta += cursor - input_.cursor;
+    if (inside) input_.cursor = cursor;
+    cursor_ready_ = inside;
+    using K = kiki::Key;
+    constexpr std::array keys{
+        K::W,
+        K::A,
+        K::S,
+        K::D,
+        K::UpArrow,
+        K::DownArrow,
+        K::LeftArrow,
+        K::RightArrow,
+        K::Space,
+        K::E,
+        K::R,
+        K::Num1,
+        K::Num2,
+        K::Num3,
+        K::Num4};
+    static_assert(keys.size() == static_cast<size_t>(Key::Mouse));
+    for (size_t i = 0; i < keys.size(); ++i)
+    {
+        const bool pressed = keyboard && ui.KeyPressed(keys[i]);
+        input_.pressed[i] |= pressed;
+        input_.held[i] = keyboard && ui.KeyDown(keys[i]) && (pressed || input_.held[i]);
+    }
+    constexpr auto mouse = static_cast<size_t>(Key::Mouse);
+    const bool clicked = inside && ui.MouseClicked(kiki::ButtonId::Left);
+    input_.pressed[mouse] |= clicked;
+    input_.held[mouse] = inside && ui.MouseDown(kiki::ButtonId::Left) && (clicked || input_.held[mouse]);
+    const auto elapsed = step_ns_.value_or(
+        static_cast<std::uint64_t>(std::clamp(static_cast<double>(GetLastFrameDurationSeconds()), 0., .25) * 1e9));
+    constexpr std::uint64_t second = 1000000000;
+    debt_ += std::min(elapsed, second) * 60;
+    const int steps = std::min(5, static_cast<int>(debt_ / second));
+    debt_ %= second;
+    for (int i = 0; i < steps; ++i)
+    {
+        game_->Tick(input_);
+        input_.pressed.fill(false);
+        input_.delta = {};
+    }
+}
+void Application::Extract(const Game& game)
+{
+    frame_.sprites.clear();
+    frame_.boxes.clear();
+    frame_.labels.clear();
+    game.Draw(frame_);
+    if (&game == game_.get())
+    {
+        frame_.scene_root = extras_.scene_root;
+        for (size_t i = 0; i < mesh_owners_.size(); ++i)
+            if (auto position = game.PositionOf(mesh_owners_[i])) extras_.boxes[i].center = *position;
+        for (size_t i = 0; i < sprite_owners_.size(); ++i)
+            if (auto position = game.PositionOf(sprite_owners_[i]))
+                extras_.sprites[i].center = SpritePosition(*position);
+        frame_.boxes.append_range(extras_.boxes);
+        frame_.sprites.append_range(extras_.sprites);
+    }
+}
+void Application::Present(const Frame& frame, V2 origin, V2 extent)
+{
+    if (extent.x() < 1 || extent.y() < 1) return;
+    renderer_->Draw(frame, origin, extent);
+    auto& ui = GetUi();
+    auto style = ui.WithStyle(kiki::Style{}.Set(kiki::style::Panel, {0, 0, 0, 0}).Set(kiki::style::WindowPadding, 0.f));
+    const V2 scale{extent.x() / 1280, extent.y() / 720};
+    if (ui.BeginWindow(
+            "###game-hud",
+            {.position = origin, .size = extent, .minimum = {1, 1}, .fixed = true, .title = false, .save = false}))
+    {
+        ui.PushFontScale(std::clamp(scale.Min(), .6f, 2.f));
+        auto channel = [](float x)
+        {
+            return static_cast<uint8_t>(std::clamp(x, 0.f, 1.f) * 255.f);
+        };
+        for (auto& label : frame.labels)
+        {
+            auto c = label.color;
+            ui.DrawText(
+                {origin + V2{label.position.x() * scale.x(), label.position.y() * scale.y()},
+                 {extent.x(), ui.LineHeight()}},
+                label.text,
+                {channel(c[0]), channel(c[1]), channel(c[2]), channel(c[3])});
+        }
+        ui.PopFontScale();
+    }
+    ui.EndWindow();
+}
+void Application::Tick()
+{
+    Update(GetWindow().GetSize2f());
+}
+void Application::Update(V2 framebuffer)
+{
+    const V2 canvas{1280, 720};
+    const auto extent = canvas * (framebuffer / canvas).Min();
+    const auto origin = (framebuffer - extent) * .5f;
+    Advance(origin, extent);
+    Extract(*game_);
+    Present(frame_, origin, extent);
+}
+int RunPlayer(int argc, char** argv, std::string_view slug)
+{
+    return Application{}.Launch(argc, argv, slug);
+}
+}  // namespace keke

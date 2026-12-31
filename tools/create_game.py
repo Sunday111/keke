@@ -12,8 +12,8 @@ from pathlib import Path
 ENGINE = Path(__file__).resolve().parents[1]
 HOSTS = {
     "cli": ("keke_cli", "keke_cli/cli.hpp", "RunCli"),
-    "editor": ("keke_desktop", "keke_desktop/host.hpp", "RunEditor"),
-    "player": ("keke_desktop", "keke_desktop/host.hpp", "RunPlayer"),
+    "editor": ("keke_app", "keke_app/host.hpp", "RunEditor"),
+    "player": ("keke_app", "keke_app/host.hpp", "RunPlayer"),
 }
 BOX = "            frame.boxes.push_back({point, {.5f, .5f, .5f}, color, angle});"
 DRAW = {
@@ -43,7 +43,7 @@ def module(root, target, dependencies, source, *, library=False):
         config["CopyDirectoriesAfterBuild"] = ["content"]
     write_json(folder / f"{target}.module.json", config)
     (private / ("game.cpp" if library else "main.cpp")).write_text(source)
-    style = ENGINE / "runtime/modules/keke_game"
+    style = ENGINE / "modules/keke_game"
     shutil.copyfile(style / ".clang-format", folder / ".clang-format")
     policy = (style / ".clang-tidy").read_text().replace("keke_game", target)
     (folder / ".clang-tidy").write_text(policy)
@@ -82,6 +82,7 @@ def populate(root, name, template):
     targets = {role: f"{name}_{role}" for role in HOSTS}
     gameplay = f"{name}_gameplay"
     scene = Path("modules") / gameplay / "content" / name / "scene.json"
+    rendering = scene.with_name("rendering.json")
     title = name.replace("_", " ").title()
     write_json(root / "yae_project.json", {
         "name": name,
@@ -97,12 +98,12 @@ def populate(root, name, template):
         "modules_dir": "modules",
         "dependencies": {"packages": [{
             "link": "https://github.com/Sunday111/keke main",
-            "packages": ["keke_runtime", "keke_authoring", "keke_desktop"],
+            "packages": ["keke"],
         }]},
     })
     write_json(root / "game.keke.json", {
         "version": 1, "id": str(uuid.uuid4()), "name": title,
-        "scene": str(scene), "template": template, "targets": targets,
+        "scene": str(scene), "rendering": str(rendering), "template": template, "targets": targets,
     })
     cpp = (ENGINE / "templates/game.cpp.in").read_text().replace("@DRAW@", DRAW[template])
     flat = template == "2d"
@@ -122,6 +123,7 @@ def populate(root, name, template):
         deps = ["keke_editor", host, gameplay] if role == "editor" else [host, gameplay]
         module(root, targets[role], deps, source)
 
+    write_json(root / rendering, {"version": 1, "backend": "auto", "features": {}})
     write_json(root / scene, {
         "name": title,
         "objects": [
@@ -158,7 +160,8 @@ yae run {name}_editor -- --project {scene}
 yae run {name}_player
 ```
 
-Save edits to `{scene}`. YAE refreshes the staged copy when you build.
+Save edits to `{scene}`. The editor's Project Settings panel saves rendering preferences
+to `{rendering}`. Rebuild to stage these files for the standalone player.
 Commit your generated CMake files alongside the YAE manifests.
 """)
 

@@ -16,9 +16,9 @@ mv "$work/game" "$work/Moved game"
 python3 tools/package.py --verify "$work/Moved game"
 ```
 
-Inspect `manifest.json` for the entry point, packaged scene, content inventory and required host libraries. Verify that the intended game, shaders, styles and applicable notices are present. Inventory verification alone cannot prove that all host requirements are installed or a frame can be rendered.
+Inspect `manifest.json` for the entry point, packaged scene, content inventory, optional `rendering` path, `graphics_loaders` and required host libraries. Verify that the intended game, shaders, styles and applicable notices are present. Inventory verification alone cannot prove that all host requirements are installed or a frame can be rendered.
 
-On a Vulkan-capable host, start the launcher from a different working directory with a fresh writable cache.
+On a host supporting the packaged graphics settings, start the launcher from a different working directory with a fresh writable cache.
 
 ```sh
 (
@@ -30,4 +30,4 @@ On a Vulkan-capable host, start the launcher from a different working directory 
 python3 tools/package.py --verify "$work/Moved game"
 ```
 
-Inspect the capture and confirm the inventory remains unchanged. Exercise a read-only installation in the release environment. Diagnose missing shared objects separately from missing game files using `readelf -d` on the packaged player and the declared host library list.
+Repeat the launch with `--api vulkan` and `--api opengl` after `--klvk run` when testing both backends. Use distinct output files. Inspect the capture and confirm the inventory remains unchanged. Exercise a read-only installation in the release environment. Diagnose missing shared objects separately from missing game files using `readelf -d` on the packaged player and the declared host library list.

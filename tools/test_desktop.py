@@ -10,7 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def capture(executable, scene, directory, editor, cycles):
+def capture(executable, scene, directory, editor, cycles, graphics):
     events = []
     frames = [1]
 
@@ -39,7 +39,7 @@ def capture(executable, scene, directory, editor, cycles):
     request = directory / "run.json"
     request.write_text(json.dumps(config))
     saved = scene.read_bytes()
-    subprocess.run([executable, "--project", scene, "--klvk", "run", request], check=True,
+    subprocess.run([executable, "--project", scene, "--klvk", "run", request, *graphics], check=True,
                    cwd=directory, timeout=max(60, 10 * cycles))
     if scene.read_bytes() != saved:
         raise AssertionError("Play changed the saved scene")
@@ -57,7 +57,7 @@ def capture(executable, scene, directory, editor, cycles):
             raise AssertionError(f"Unexpected Play, Pause, Step or Stop transition in {executable.name}")
 
 
-def check_diagnostics(executable, scene, directory):
+def check_diagnostics(executable, scene, directory, graphics):
     events = []
 
     def move(frame, x, y):
@@ -94,7 +94,7 @@ def check_diagnostics(executable, scene, directory):
                   exit=dict(after_last_capture=True))
     request = directory / "diagnostics.json"
     request.write_text(json.dumps(config))
-    subprocess.run([executable, "--project", scene, "--klvk", "run", request],
+    subprocess.run([executable, "--project", scene, "--klvk", "run", request, *graphics],
                    cwd=directory, check=True, timeout=60)
     layout = (scene.parent / ".keke/local/editor.layout").read_text()
     if '"Diagnostics" Float 0 900 175 ' not in layout:
@@ -115,11 +115,58 @@ def check_diagnostics(executable, scene, directory):
         raise AssertionError("Switchyard should respond only to the exposed lever click")
 
 
+def check_settings(executable, scene, directory, graphics):
+    settings = scene.with_name("rendering.json")
+    original = settings.read_bytes()
+    command = [executable, "--project", scene, "--klvk", "run", "--presentation", "offscreen",
+               "--size", "640x480", "--frames", "1", "--fps", "60", *graphics]
+    try:
+        # Explicit CLI selection should not silently ignore a broken project.
+        settings.write_text(json.dumps(dict(version=1, backend="unknown")))
+        probe = [executable, "--project", scene, "--klvk", "graphics", "--json", *graphics]
+        rejected = subprocess.run(probe, cwd=directory, timeout=60, capture_output=True, text=True)
+        report = json.loads(rejected.stdout)
+        if not rejected.returncode or report["accepted"] or "rendering.json" not in report["error"]:
+            raise AssertionError(f"Invalid settings must return a JSON rejection: {report}")
+        result = subprocess.run(command, cwd=directory, timeout=60, capture_output=True, text=True)
+        if not result.returncode or "rendering.json" not in result.stderr:
+            raise AssertionError(f"{executable.name} did not diagnose invalid project settings: {result.stderr}")
+        subprocess.run([*command, "--safe-graphics"], cwd=directory, timeout=60, check=True)
+        if json.loads(settings.read_text())["backend"] != "unknown":
+            raise AssertionError("Safe mode rewrote the project file")
+        if executable.name.endswith("_editor"):
+            result = subprocess.run([executable, "--klvk", "graphics", "--json", *graphics], cwd=directory,
+                                    timeout=60, capture_output=True, text=True)
+            if not result.returncode or json.loads(result.stdout)["accepted"]:
+                raise AssertionError("An unresolved editor project must produce a JSON rejection")
+            settings.write_bytes(scene.read_bytes())
+            result = subprocess.run([executable, "--project", settings, "--klvk", "graphics", "--json",
+                                     "--safe-graphics", *graphics], cwd=directory, timeout=60,
+                                    capture_output=True, text=True)
+            report = json.loads(result.stdout)
+            if (not result.returncode or report["accepted"] or "reserved" not in report["error"]
+                    or settings.read_bytes() != scene.read_bytes()):
+                raise AssertionError("Editor must protect scenes named rendering.json")
+            authored = directory / "content" / scene.parent.name
+            authored.mkdir(parents=True)
+            (authored / "scene.json").write_bytes(scene.read_bytes())
+            (authored / "rendering.json").write_text(json.dumps(
+                dict(version=1, features=dict(wireframe="disabled"))))
+            result = subprocess.run([executable, "--klvk", "graphics", "--json", *graphics], cwd=directory,
+                                    timeout=60, check=True, capture_output=True, text=True)
+            if json.loads(result.stdout)["features"]["wireframe"]["reason"] != "Disabled by configuration":
+                raise AssertionError("Editor probe ignored authored settings")
+    finally:
+        settings.write_bytes(original)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--api", choices=["auto", "vulkan", "opengl"], help="Override project API")
     parser.add_argument("--cycles", type=int, default=1)
     parser.add_argument("--bin", type=Path, default=ROOT / "build/bin")
     options = parser.parse_args()
+    graphics = ["--api", options.api] if options.api else []
     if options.cycles < 1:
         parser.error("Use a positive number of cycles")
     with tempfile.TemporaryDirectory(prefix="keke-desktop-") as scratch:
@@ -128,9 +175,11 @@ def main():
             scene = copytree(source, Path(scratch) / slug, ignore=ignore_patterns(".keke")) / "scene.json"
             for host in ("editor", "player"):
                 executable = options.bin.resolve() / f"{slug}_{host}"
-                capture(executable, scene, Path(scratch), host == "editor", options.cycles)
+                capture(executable, scene, Path(scratch), host == "editor", options.cycles, graphics)
+                if slug == "drift_orchard":
+                    check_settings(executable, scene, Path(scratch), graphics)
             if slug == "switchyard":
-                check_diagnostics(options.bin.resolve() / "switchyard_editor", scene, Path(scratch))
+                check_diagnostics(options.bin.resolve() / "switchyard_editor", scene, Path(scratch), graphics)
             print(f"{slug} desktop passed")
 
 

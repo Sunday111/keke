@@ -157,6 +157,10 @@ def verify(root):
     slug = manifest["entrypoint"]
     if not isinstance(slug, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", slug) or not os.access(root / slug, os.X_OK):
         raise ValueError("Invalid package entrypoint")
+    if "rendering" in manifest:
+        rendering = f"bin/content/{slug}/rendering.json"
+        if manifest["rendering"] != rendering or rendering not in actual:
+            raise ValueError("Invalid packaged rendering settings path")
     player = root / "bin" / f"{slug}_player"
     if not os.access(player, os.X_OK) or dynamic(player)[1] != "$ORIGIN/lib":
         raise ValueError("Invalid packaged player")
@@ -186,6 +190,14 @@ def package(slug, build, destination):
         launcher(root, slug)
         manifest = dict(version=1, target="linux-x86_64", entrypoint=slug, host_libraries=needed,
                         scene=scene.relative_to(root).as_posix(), files=inventory(root))
+        # Graphics loaders are opened on demand, so readelf cannot list them.
+        manifest["graphics_loaders"] = {
+            "vulkan": "libvulkan.so.1", "opengl_offscreen": "libEGL.so.1",
+            "opengl_windowed": ["libGL.so.1", "libEGL.so.1"],
+        }
+        rendering = scene.with_name("rendering.json")
+        if rendering.is_file():
+            manifest["rendering"] = rendering.relative_to(root).as_posix()
         (root / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
         verify(root)
         subprocess.run([root / slug, "--help"], cwd=work, env={"PATH": os.defpath, "HOME": str(work)},
