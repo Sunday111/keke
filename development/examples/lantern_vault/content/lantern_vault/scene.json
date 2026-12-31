@@ -1,0 +1,32 @@
+{
+  "name": "Lantern Vault",
+  "objects": [
+    {"id":"player","name":"Explorer","position":[1.5,0,1.65],"speed":4},
+    {"id":"room0","name":"The Sundial","position":[0,0,0]},
+    {"id":"dawn","name":"Dawn","parent":"room0","position":[5,-1.4,1.5],"properties":{"orientation":2}},
+    {"id":"room1","name":"Twin Rivers","position":[12,0,0]},
+    {"id":"west","name":"West","parent":"room1","position":[5,-1.4,1.5],"properties":{"orientation":2}},
+    {"id":"east","name":"East","parent":"room1","position":[8,1.4,1.5],"properties":{"orientation":3}},
+    {"id":"room2","name":"The Last Ember","position":[24,0,0],"properties":{"turns":3}},
+    {"id":"spark","name":"Spark","parent":"room2","position":[5,-1.4,1.5],"properties":{"orientation":1}},
+    {"id":"ember","name":"Ember","parent":"room2","position":[9,-1.4,1.5],"properties":{"orientation":2}}
+  ],
+  "prefabs": {
+    "Lens": {
+      "objects":[{"id":"glass","name":"Amber lens","properties":{"azure":0}}]
+    },
+    "Lantern": {
+      "objects":[{"id":"case","name":"Wall lantern","position":[5,-4.75,1.5],"properties":{"lamp":1}}],
+      "instances":[{"id":"lens","prefab":"Lens","parent":"case"}]
+    }
+  },
+  "instances": [
+    {"id":"sun","prefab":"Lantern","parent":"room0"},
+    {"id":"river","prefab":"Lantern","parent":"room1"},
+    {"id":"ice","prefab":"Lantern","parent":"room1","overrides":{
+      "case":{"position":{"base":[5,-4.75,1.5],"value":[8,4.75,1.5]}},
+      "lens/glass":{"properties":{"base":{"azure":0},"value":{"azure":1}},"name":{"base":"Amber lens","value":"Azure lens"}}
+    }},
+    {"id":"fire","prefab":"Lantern","parent":"room2"}
+  ]
+}

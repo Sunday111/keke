@@ -1,0 +1,104 @@
+{
+  "ticks": 380,
+  "seed": 7,
+  "inputs": [
+    {
+      "tick": 1,
+      "keys": [
+        "W",
+        "E"
+      ]
+    },
+    {
+      "tick": 2,
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "tick": 190,
+      "keys": [
+        "W",
+        "E"
+      ]
+    },
+    {
+      "tick": 191,
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "tick": 240,
+      "keys": [
+        "W",
+        "E"
+      ]
+    },
+    {
+      "tick": 241,
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "tick": 242,
+      "keys": [
+        "W",
+        "E"
+      ]
+    },
+    {
+      "tick": 243,
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "tick": 370,
+      "keys": [
+        "W",
+        "E"
+      ]
+    },
+    {
+      "tick": 371,
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "tick": 372,
+      "keys": [
+        "W",
+        "E"
+      ]
+    },
+    {
+      "tick": 373,
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "tick": 374,
+      "keys": [
+        "E"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "tick": 190,
+      "score": 1
+    },
+    {
+      "tick": 370,
+      "score": 2
+    }
+  ],
+  "expect": {
+    "outcome": "lost",
+    "score": 2
+  }
+}

@@ -1,0 +1,19 @@
+{
+    "seed": 7,
+    "ticks": 360,
+    "inputs": [
+        {"tick": 1, "keys": ["Right"]},
+        {"tick": 139, "keys": ["Up"]},
+        {"tick": 140, "keys": ["Up", "Space"]},
+        {"tick": 141, "keys": ["Up"]},
+        {"tick": 165, "keys": ["Left"]},
+        {"tick": 303, "keys": []}
+    ],
+    "checks": [
+        {"tick": 24, "score": 1},
+        {"tick": 138, "score": 6, "message": "Shields 3   Sun +"},
+        {"tick": 140, "score": 6, "message": "Shields 3   Moon -"},
+        {"tick": 303, "outcome": "won", "score": 12}
+    ],
+    "expect": {"outcome": "won", "score": 12}
+}

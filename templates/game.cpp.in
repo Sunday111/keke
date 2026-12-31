@@ -1,0 +1,149 @@
+#include <algorithm>
+#include <cmath>
+#include <keke_game/game.hpp>
+#include <keke_scene/schema.hpp>
+#include <keke_world/world.hpp>
+#include <stdexcept>
+#include <string_view>
+#include <map>
+
+#include "@GAMEPLAY@/schema.hpp"
+
+namespace keke
+{
+namespace
+{
+class Spinner final : public Component
+{
+public:
+    float angular_speed = 1.5f;
+    float angle = 0.f;
+
+private:
+    void OnFixedUpdate(const FixedStep& step) override { angle += angular_speed * step.Seconds(); }
+};
+
+ComponentSchema<Spinner> SpinnerSchema()
+{
+    ComponentSchema<Spinner> schema("spinner");
+    schema.Field<&Spinner::angular_speed>("angular_speed", "Angular speed", {.unit = "rad/s"});
+    schema.Check(
+        [](const Spinner& spinner)
+        {
+            if (std::abs(spinner.angular_speed) > 20.f) throw std::invalid_argument("Angular speed exceeds 20 rad/s");
+        });
+    return schema;
+}
+
+class Movement final : public Component
+{
+public:
+    explicit Movement(float speed) : speed_(speed) {}
+
+    void Read(const Input& input)
+    {
+        const float x = input.Down(Key::D) - input.Down(Key::A);
+        const float y = input.Down(Key::W) - input.Down(Key::S);
+        velocity_ = @VELOCITY@ * (speed_ / std::max(1.f, std::hypot(x, y)));
+    }
+
+private:
+    void OnFixedUpdate(const FixedStep& step) override
+    {
+        Owner().GetComponent<@TRANSFORM@>().TranslateLocal(velocity_ * step.Seconds());
+    }
+
+    float speed_;
+    @VECTOR@ velocity_{};
+};
+
+class Beacon final : public Game
+{
+public:
+    explicit Beacon(const Scene& scene, GameMode mode)
+    {
+
+        for (const auto& source : scene.objects)
+        {
+            auto& object = world_.CreateObject(source.name);
+            objects.emplace(source.id, &object);
+            object.AddComponent<@TRANSFORM@>().SetLocalPosition(@POSITION@);
+            object.SetEnabled(source.enabled);
+            if (source.id == "player") movement_ = &object.AddComponent<Movement>(source.speed);
+            if (source.id == "goal") goal_ = &object;
+            if (source.components.contains("spinner"))
+            {
+                auto& spinner = object.AddComponent<Spinner>();
+                SpinnerSchema().Restore(spinner, source);
+            }
+        }
+        if (!movement_ || !goal_) throw std::invalid_argument("The scene needs player and goal objects");
+        for (const auto& source : scene.objects)
+        {
+            if (!source.parent.empty())
+                objects.at(source.id)->Reparent(objects.at(source.parent), ReparentPolicy::KeepLocal);
+        }
+        if (mode == GameMode::Preview)
+            world_.PreparePreview();
+        else
+            world_.Start();
+    }
+
+    void Tick(const Input& input) override
+    {
+        if (won_) return;
+        movement_->Read(input);
+        world_.Tick();
+        const auto delta = Position(*goal_) - Position(movement_->Owner());
+        won_ = movement_->IsActive() && goal_->IsActive() && delta.Dot(delta) <= .16f;
+    }
+
+    void Draw(Frame& frame) const override
+    {
+        const auto draw = [&](const GameObject& object, Color color)
+        {
+            if (!object.IsActive()) return;
+            const auto point = Position(object);
+            const auto* spinner = object.FindComponent<Spinner>();
+            const float angle = spinner ? spinner->angle : 0.f;
+@DRAW@
+        };
+        frame.labels.push_back({{24, 24}, Inspect().message});
+        draw(*goal_, {1.f, .65f, .12f, 1.f});
+        draw(movement_->Owner(), {.18f, .86f, .8f, 1.f});
+    }
+
+    std::optional<V3> PositionOf(std::string_view id) const override
+    {
+        auto found = objects.find(id);
+        if (found == objects.end()) return {};
+        return @VISUAL_POSITION@;
+    }
+
+    Status Inspect() const override
+    {
+        if (won_) return {Outcome::Won, 1, "Beacon reached!"};
+        return {Outcome::Running, 0, "Move with WASD to reach the gold beacon"};
+    }
+
+private:
+    static @VECTOR@ Position(const GameObject& object) { return object.GetComponent<@TRANSFORM@>().WorldPosition(); }
+
+    World world_;
+    std::map<std::string, GameObject*, std::less<>> objects;
+    GameObject* goal_{};
+    Movement* movement_{};
+    bool won_{};
+};
+}  // namespace
+
+void RegisterGameSchema()
+{
+    RegisterComponentSchema(SpinnerSchema());
+}
+
+std::unique_ptr<Game> CreateGame(const Scene& scene, std::uint64_t, GameMode mode)
+{
+    return std::make_unique<Beacon>(scene, mode);
+}
+}  // namespace keke

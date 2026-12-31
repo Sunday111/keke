@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Create an independent YAE project using Keke's game hosts."""
+
+import argparse
+import json
+import re
+import shutil
+import tempfile
+import uuid
+from pathlib import Path
+
+ENGINE = Path(__file__).resolve().parents[1]
+HOSTS = {
+    "cli": ("keke_cli", "keke_cli/cli.hpp", "RunCli"),
+    "editor": ("keke_desktop", "keke_desktop/host.hpp", "RunEditor"),
+    "player": ("keke_desktop", "keke_desktop/host.hpp", "RunPlayer"),
+}
+BOX = "            frame.boxes.push_back({point, {.5f, .5f, .5f}, color, angle});"
+DRAW = {
+    "2d": """            V2 centre{640.f + point.x() * 80.f, 360.f - point.y() * 80.f};
+            frame.sprites.push_back({centre, {40.f, 40.f}, color, angle});""",
+    "3d": BOX,
+    "hybrid": BOX + """
+            V2 marker{1100.f + point.x() * 12.f, 600.f - point.y() * 12.f};
+            frame.sprites.push_back({marker, {8.f, 8.f}, color});""",
+}
+
+
+def write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=4) + "\n", encoding="utf-8")
+
+
+def module(root, target, dependencies, source, *, library=False):
+    folder = root / "modules" / target
+    private = folder / "code/private"
+    private.mkdir(parents=True)
+    config = {
+        "ModuleType": "Library" if library else "Executable",
+        "Dependencies": {"Public": [], "Private": dependencies},
+    }
+    if library:
+        config["CopyDirectoriesAfterBuild"] = ["content"]
+    write_json(folder / f"{target}.module.json", config)
+    (private / ("game.cpp" if library else "main.cpp")).write_text(source)
+    style = ENGINE / "runtime/modules/keke_game"
+    shutil.copyfile(style / ".clang-format", folder / ".clang-format")
+    policy = (style / ".clang-tidy").read_text().replace("keke_game", target)
+    (folder / ".clang-tidy").write_text(policy)
+
+
+def copy_skills(root, name, scene):
+    lines = [
+        "# Game project",
+        "",
+        "## Mandatory reading",
+        "",
+        "Run commands from the project root. Save changes in the source scene, outside build/bin/content.",
+        "Set these shell variables before using the skills.",
+        "",
+        "```sh",
+        f"SLUG={name}",
+        f"GAME=./build/bin/{name}_cli",
+        f"SCENE={scene}",
+        "SCENARIO=tests/scenarios/smoke.json",
+        "```",
+        "",
+        "## Context-dependent reading",
+        "",
+    ]
+    for skill in sorted((ENGINE / ".agents/skills").glob("keke-*")):
+        if skill.name in {"keke-create-game", "keke-engine-module"}:
+            continue
+        relative = Path(".agents/skills") / skill.name
+        shutil.copytree(skill, root / relative)
+        lines.append(f"- [{skill.name}]({relative}/SKILL.md)")
+    lines.extend(["", "## Reference material", "", "[Build and play](README.md)"])
+    (root / "AGENTS.md").write_text("\n".join(lines) + "\n")
+
+
+def populate(root, name, template):
+    targets = {role: f"{name}_{role}" for role in HOSTS}
+    gameplay = f"{name}_gameplay"
+    scene = Path("modules") / gameplay / "content" / name / "scene.json"
+    title = name.replace("_", " ").title()
+    write_json(root / "yae_project.json", {
+        "name": name,
+        "cpp": {"standard": "23"},
+        "default_configuration": {
+            "build_dir": "build",
+            "build_targets": list(targets.values()),
+            "run_target": targets["player"],
+            "yae-toolchain": {"compiler": "clang", "linker": "ld"},
+        },
+    })
+    write_json(root / f"{name}.package.json", {
+        "modules_dir": "modules",
+        "dependencies": {"packages": [{
+            "link": "https://github.com/Sunday111/keke main",
+            "packages": ["keke_runtime", "keke_authoring", "keke_desktop"],
+        }]},
+    })
+    write_json(root / "game.keke.json", {
+        "version": 1, "id": str(uuid.uuid4()), "name": title,
+        "scene": str(scene), "template": template, "targets": targets,
+    })
+    cpp = (ENGINE / "templates/game.cpp.in").read_text().replace("@DRAW@", DRAW[template])
+    flat = template == "2d"
+    cpp = cpp.replace("@VISUAL_POSITION@", "V3{Position(*found->second), 0.f}" if flat else "Position(*found->second)")
+    cpp = cpp.replace("@TRANSFORM@", "Transform2D" if flat else "Transform3D")
+    cpp = cpp.replace("@VECTOR@", "V2" if flat else "V3")
+    cpp = cpp.replace("@VELOCITY@", "V2{x, y}" if flat else "V3{x, y, 0}")
+    cpp = cpp.replace("@POSITION@", "{source.position.x(), source.position.y()}" if flat else "source.position")
+    cpp = cpp.replace("@GAMEPLAY@", gameplay)
+    module(root, gameplay, ["keke_game", "keke_world", "keke_scene"], cpp, library=True)
+    public = root / "modules" / gameplay / "code/public" / gameplay
+    public.mkdir(parents=True)
+    (public / "schema.hpp").write_text("#pragma once\n\nnamespace keke\n{\nvoid RegisterGameSchema();\n}\n")
+    for role, (host, header, function) in HOSTS.items():
+        source = (f'#include <{header}>\n\n#include "{gameplay}/schema.hpp"\n\n'
+                  f'int main(int argc, char** argv)\n{{\n    keke::RegisterGameSchema();\n    return keke::{function}(argc, argv, "{name}");\n}}\n')
+        deps = ["keke_editor", host, gameplay] if role == "editor" else [host, gameplay]
+        module(root, targets[role], deps, source)
+
+    write_json(root / scene, {
+        "name": title,
+        "objects": [
+            {"id": "board", "name": "Board"},
+            {"id": "player", "name": "Player", "parent": "board", "position": [0, 0, 0], "speed": 3},
+            {
+                "id": "goal", "name": "Beacon", "parent": "board", "position": [3, 0, 0],
+                "components": {"spinner": {"version": 1, "type": "spinner", "fields": {"angular_speed": 1.5}}},
+            },
+        ],
+    })
+    write_json(root / "tests/scenarios/smoke.json", {
+        "version": 1, "ticks": 60, "seed": 7,
+        "inputs": [{"tick": 1, "keys": ["D"]}],
+        "checks": [{"tick": 30, "outcome": "running", "score": 0}],
+        "expect": {"outcome": "won", "score": 1},
+    })
+    (root / ".gitignore").write_text("build/\n.cache/\n.keke/\nyae.log\nlocal-config.json\n")
+    copy_skills(root, name, scene)
+    (root / "tools").mkdir()
+    shutil.copyfile(ENGINE / "tools/package.py", root / "tools/package.py")
+    (root / "README.md").write_text(f"""# {title}
+
+Move with WASD to reach the gold beacon. The gameplay component lives in
+`modules/{gameplay}/code/private/game.cpp`. Edit Player speed in the scene inspector.\nThe Beacon child has a Spinner component with an editable angular speed in radians per second.
+
+Run from this directory with YAE and the Keke build prerequisites installed.
+
+```sh
+yae build
+yae run {name}_cli -- validate --project {scene} --json
+yae run {name}_cli -- scenario run tests/scenarios/smoke.json --project {scene}
+yae run {name}_editor -- --project {scene}
+yae run {name}_player
+```
+
+Save edits to `{scene}`. YAE refreshes the staged copy when you build.
+Commit your generated CMake files alongside the YAE manifests.
+""")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("name", help="lowercase YAE package name")
+    parser.add_argument("--output", type=Path, help="project directory, defaults to NAME")
+    parser.add_argument("--template", choices=DRAW, default="2d")
+    args = parser.parse_args()
+    if not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", args.name):
+        parser.error("use a lowercase snake_case name starting with a letter")
+    if args.name == "keke" or args.name.startswith("keke_"):
+        parser.error("keke and keke_* are reserved for engine targets")
+
+    target = args.output or Path(args.name)
+    if target.is_symlink() or target.resolve().is_relative_to(ENGINE):
+        parser.error("choose an independent project directory outside the engine checkout")
+    if target.exists() and (not target.is_dir() or any(target.iterdir())):
+        parser.error(f"destination is not an empty directory: {target}")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=target.parent, prefix=".keke-") as directory:
+            project = Path(directory) / args.name
+            populate(project, args.name, args.template)
+            project.rename(target)
+    except OSError as error:
+        parser.error(str(error))
+    print(f"Created {target.resolve()}. See README.md for build and test commands.")
+
+
+if __name__ == "__main__":
+    main()

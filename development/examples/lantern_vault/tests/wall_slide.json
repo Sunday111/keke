@@ -1,0 +1,11 @@
+{
+  "ticks": 310,
+  "inputs": [
+    {"tick":1,"keys":["W","A","E"]},
+    {"tick":2,"keys":["W","A"]},
+    {"tick":225,"keys":["D"]},
+    {"tick":295,"keys":["W"]}
+  ],
+  "checks": [{"tick":225,"score":0}],
+  "expect": {"outcome":"running","score":1}
+}

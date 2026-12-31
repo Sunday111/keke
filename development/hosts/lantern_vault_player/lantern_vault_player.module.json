@@ -1,0 +1,10 @@
+{
+    "ModuleType": "Executable",
+    "Dependencies": {
+        "Public": [],
+        "Private": [
+            "keke_desktop",
+            "lantern_vault"
+        ]
+    }
+}

@@ -1,0 +1,6 @@
+{
+  "ticks":750,
+  "seed":7,
+  "checks":[{"tick":719,"outcome":"running"},{"tick":720,"outcome":"lost"}],
+  "expect":{"outcome":"lost","score":0}
+}

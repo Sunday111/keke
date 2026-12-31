@@ -1,0 +1,52 @@
+# Linux player packages
+
+Build and package a trusted game from the YAE project root. Save changes in the editor first. The packaging command reads the staged files, checks them against the YAE sources and validates the entry scene with the matching game CLI.
+
+```sh
+game=drift_orchard
+yae build "${game}_cli"
+yae build "${game}_player"
+work=$(mktemp -d)
+python3 tools/package.py "$game" --output "$work/game"
+python3 tools/package.py --verify "$work/game"
+"$work/game/$game"
+```
+
+Use `lantern_vault` or `switchyard` for the other examples. Pass `--build DIR` to select a different YAE build directory. Choose a new output path each time. Assembly and a clean-environment `--help` launch run in a temporary sibling directory before publication. Build hosts require Python 3.11 or later, CMake, GNU readelf and the configured YAE dependencies.
+
+## Distribution
+
+Move the entire output directory, keeping its permissions. Run the top-level launcher. The directory contains the following files.
+
+| Path | Purpose |
+| --- | --- |
+| `<game>` | Linux launcher |
+| `bin/<game>_player` | Native player with a relative `$ORIGIN/lib` runpath |
+| `bin/lib/` | The Slang compiler used by this build |
+| `bin/content/` | Game content, Kiki defaults, font and required shaders |
+| `licenses/` | Slang notices and licence files collected from configured dependencies |
+| `manifest.json` | Version, game name, scene, host dependencies and file digests |
+
+The package includes the game's dedicated `content/<game>/` directory, including alternative scenes and asset sidecars. It excludes `.keke` caches. Packaging runs `asset validate` against the assembled files and rejects missing import metadata, stale entries and invalid assets. Reimport changed sources and rebuild before retrying. Keep development-only data outside this directory. Keep dynamically loaded game assets inside it. The font licence accompanies the font. Review the notices for your build and include your own project and asset licences before distribution.
+
+Target a Linux x86-64 machine with a compatible C++ and system runtime, FFmpeg shared libraries matching the build, a Vulkan loader and driver, a POSIX shell and GNU coreutils. See `host_libraries` in the manifest for direct shared library requirements. The host provides their transitive dependencies. Interactive mode also needs a display. The verification command checks inventory, file digests, launch permissions and player runpath. It cannot establish provenance or graphics compatibility.
+
+The launcher copies the runtime payload once per build into `${XDG_CACHE_HOME:-$HOME/.cache}/keke/<game>/<fingerprint>/`. This lets klvk write its shader cache and UI settings beside the running binary even on a read-only installation. The user cache needs enough space for a second copy and must permit execution. Use an absolute writable `XDG_CACHE_HOME` to override it. Use absolute paths for captures so they do not end up inside that cache.
+
+## Relocation smoke test
+
+After packaging, run this check on a Vulkan-capable host. It uses a fresh cache, an unrelated working directory and a read-only installation.
+
+```sh
+mv "$work/game" "$work/Moved game"
+chmod -R a-w "$work/Moved game"
+(
+    cd /
+    XDG_CACHE_HOME="$work/cache" "$work/Moved game/$game" --klvk run \
+        --presentation offscreen --size 1280x720 --fps 60 --frames 2 \
+        --capture "$work/frame.png" --capture-frame 2
+)
+python3 tools/package.py --verify "$work/Moved game"
+```
+
+Inspect the capture for the intended game and check that the installation still verifies. A stale asset requires rebuilding both hosts. A missing shared object requires a matching host runtime. For a missing scene or shader, check the manifest and rebuild from source.

@@ -1,0 +1,10 @@
+{
+    "ModuleType": "Executable",
+    "Dependencies": {
+        "Public": [],
+        "Private": [
+            "keke_spatial_2d",
+            "keke_spatial_3d"
+        ]
+    }
+}

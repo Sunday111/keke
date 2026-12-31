@@ -1,0 +1,16 @@
+{
+    "seed": 7,
+    "ticks": 230,
+    "inputs": [
+        {"tick": 1, "keys": ["S"]},
+        {"tick": 25, "keys": []}
+    ],
+    "checks": [
+        {"tick": 25, "outcome": "running", "score": 0, "message": "Shields 2   Sun +"},
+        {"tick": 108, "message": "Shields 2   Sun +"},
+        {"tick": 109, "message": "Shields 1   Sun +"},
+        {"tick": 198, "outcome": "running"},
+        {"tick": 199, "outcome": "lost"}
+    ],
+    "expect": {"outcome": "lost", "score": 0}
+}

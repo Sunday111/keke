@@ -1,0 +1,77 @@
+# Keke
+
+A C++23 game engine for small 2D and 3D games. A game supplies a native gameplay library and an editable scene. Its Kiki editor, player and headless command line all run the same rules.
+
+## Start with Drift Orchard
+
+The desktop build targets Linux x86-64. Install [YAE](https://github.com/Sunday111/yae), uv, a recent Clang with C++23 explicit object parameters, CMake, Ninja and Python 3.11+. The klvk build needs Vulkan, the Wayland and X11 development packages for GLFW, pkg-config and the FFmpeg development libraries. See the [Linux build](.github/workflows/tests.yml) for the package list.
+
+From this directory, build the separate player first so **Run** can find it beside the editor.
+
+```sh
+yae build drift_orchard_player
+yae run drift_orchard_editor
+```
+
+Select an object in **Hierarchy**, change its position in **Inspector**, then press **F5**. Play takes a snapshot including unsaved changes. **F6** pauses or resumes, **F7** advances one tick while paused and **F8** stops. The authored state survives Stop. **Run** launches a separate player process. Use trusted native code in either mode.
+
+Use the wheel to zoom, middle-drag to pan, right-drag to orbit in 3D, **F** to focus and **Home** to reset the camera. Use **Content** to assign an image or OBJ to a selected object. Save with **Ctrl+S**, undo with **Ctrl+Z** and redo with **Ctrl+Y**. If you cancel a window close with unsaved work, use **Ctrl+Q** to request it again.
+
+| Target prefix | Game | Controls |
+| --- | --- | --- |
+| `drift_orchard` | Gather drifting seeds in a 2D orchard | WASD to steer, Space to reverse polarity, R to replay |
+| `lantern_vault` | Redirect light through 3D puzzle chambers | WASD to walk, drag to look, E to rotate, R to reset |
+| `switchyard` | Route trains with a 2D switchboard and 3D railway | Click or use 1–3 to switch, A/D to pan, R to restart |
+
+Append `_editor`, `_player` or `_cli` to a prefix. Lantern Vault registers a custom light paths panel. The examples live in [development/examples](development/examples). Edit source content there. The build may replace staged files under `build/bin/content`.
+
+## Work without a window
+
+```sh
+yae build drift_orchard_cli
+./build/bin/drift_orchard_cli --help
+./build/bin/drift_orchard_cli scenario run development/examples/drift_orchard/tests/win.json --json
+```
+
+The CLI reads saved files. Use revision checks when applying changes. [AGENTS.md](AGENTS.md) indexes the repository skills for authors and agents, including scene editing, testing and visual debugging.
+
+Generate an independent project in a new directory outside this checkout. Choose `2d`, `3d` or `hybrid`. YAE must be able to resolve the engine reference in the generated package.
+
+```sh
+python3 tools/create_game.py beacon --template hybrid --output ../beacon
+cd ../beacon
+yae build beacon_cli
+./build/bin/beacon_cli scenario run tests/scenarios/smoke.json --json
+```
+
+## Module boundaries
+
+| YAE package | Responsibility |
+| --- | --- |
+| [keke_runtime](runtime/modules) | Game objects, typed components, game contracts, optional spatial queries and OBJ import |
+| [keke_authoring](authoring/modules) | Scenes, prefab resolution, asset checks, CPU image decoding through klvk_image and CLI tools |
+| [keke_desktop](desktop/modules) | klvk rendering, desktop hosts and Kiki editor panels |
+| [keke_dev](development) | Sample games, executables, tests and benchmarks |
+
+A [World](runtime/modules/keke_world/code/public/keke_world/world.hpp) owns a hierarchy of game objects. Objects own components. Use handles across lifetime changes and defer structural edits during updates. Preview prepares a world without starting gameplay. The [game interface](runtime/modules/keke_game/code/public/keke_game/game.hpp) keeps simulation independent of Vulkan. A consumer can link just `keke_world`.
+
+See the [scene schema](documentation/schema.md), [visual authoring guide](documentation/visuals.md), [Linux packaging instructions](documentation/packaging.md) and [performance guide](documentation/performance.md).
+
+## Checks
+
+The default YAE targets are small CPU checks. For the full quick suite, build the targets in the [workflow](.github/workflows/tests.yml) and run from the engine root.
+
+```sh
+for suite in world scene spatial editor assets import render; do
+    ./build/bin/keke_${suite}_tests || exit 1
+done
+python3 tools/test_create_game.py
+python3 tools/test_cli.py
+python3 tools/test_desktop.py
+```
+
+The render and desktop checks require a Vulkan device. Mesa Lavapipe works offscreen. Longer runs are opt-in with `python3 tools/test_desktop.py --cycles 100` and `yae run keke_soak_tests -- --cycles 100`.
+
+## Current limits
+
+The editor supports edge docking, tabs, floating panels and single selection. Child visuals inherit translation and enabled state. Visual rotation and scale apply locally. Individual structural changes to prefab instances require unpacking. Imports are synchronous. Scenes reference assets by path and Play snapshots do not freeze external files or binaries. Save protects a single scene against stale writes. There is no multi-file recovery journal. Treat the formats as development formats.

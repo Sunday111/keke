@@ -1,0 +1,6 @@
+/build/
+/.cache/
+/dist/
+.keke/
+yae.log
+local-config.json

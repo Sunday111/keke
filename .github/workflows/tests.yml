@@ -1,0 +1,35 @@
+name: Keke
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - run: >-
+          pacman -Syu --noconfirm --needed git uv python clang llvm cmake ninja ccache
+          ffmpeg wayland wayland-protocols libxkbcommon libxrandr libxinerama
+          libxcursor libxi vulkan-icd-loader vulkan-swrast
+      - uses: actions/checkout@v4
+        with:
+          path: project
+      - uses: actions/checkout@v4
+        with:
+          repository: Sunday111/yae
+          path: yae
+      - name: Configure and build
+        working-directory: project
+        run: |
+          ../yae/yae configure --cloned_repositories_dir "$GITHUB_WORKSPACE/repos"
+          ninja -C build -j 3 keke_world_tests keke_spatial_tests keke_scene_tests keke_editor_tests keke_assets_tests keke_render_tests keke_import_tests drift_orchard_cli switchyard_cli lantern_vault_cli drift_orchard_editor switchyard_editor lantern_vault_editor drift_orchard_player switchyard_player lantern_vault_player
+          git -c safe.directory="$GITHUB_WORKSPACE/project" diff --exit-code -- '*CMakeLists.txt'
+      - name: CPU and offscreen checks
+        working-directory: project
+        run: |
+          for suite in world scene spatial editor assets import render; do
+            ./build/bin/keke_${suite}_tests
+          done
+          python3 tools/test_create_game.py
+          python3 tools/test_cli.py
+          python3 tools/test_desktop.py

@@ -1,0 +1,107 @@
+# Native component schemas
+
+The `keke_scene` module maps authored field keys to native C++ members. A component can be used in code without a schema. Declare a schema to expose selected fields to scene files, the inspector and the CLI. The starter project's [Spinner](../templates/game.cpp.in) shows the complete path, including construction on a game object.
+
+## Declare the authored surface
+
+```cpp
+#include <keke_scene/schema.hpp>
+#include <keke_world/world.hpp>
+
+struct Lantern final : keke::Component
+{
+    bool lit = true;
+    float intensity = 2.f;
+    std::string caption = "Entrance";
+    float elapsed = 0.f;
+};
+
+keke::ComponentSchema<Lantern> LanternSchema()
+{
+    keke::ComponentSchema<Lantern> schema("lantern");
+    schema.Field<&Lantern::lit>("lit", "Lit")
+        .Field<&Lantern::intensity>("power", "Intensity", {.unit = "lm"})
+        .Field<&Lantern::caption>("caption", "Caption")
+        .Check([](const Lantern& item)
+        {
+            if (item.intensity < 0.f) throw std::invalid_argument("Negative light intensity");
+        });
+    return schema;
+}
+```
+
+Use a stable, nonempty key for each type and field. Dots separate CLI path segments and cannot appear in a key. Keep the same key when renaming a C++ member or a display label. The member pointer supplies the type. Here `elapsed` is runtime-only because the declaration omits it.
+
+Register the same definitions once at startup in the editor, player and CLI, before loading scenes, querying metadata or starting worker threads.
+
+```cpp
+keke::RegisterComponentSchema(LanternSchema());
+```
+
+Each process hosts one game. The first registry lookup freezes the type list. Registration rejects duplicate types, duplicate field keys and invalid defaults. Use default-constructible components whose constructors initialise local values without accessing an owner. Noncopyable components are supported. Schema checks must depend only on authored state.
+
+## Store and restore
+
+Scene objects carry one record per attached type. Defaults fill omitted optional fields. Set `FieldOptions::required` for a required field and `editable = false` for a persisted value that generic edits cannot change.
+
+```json
+{
+  "version": 1,
+  "name": "Hall",
+  "objects": [
+    {
+      "id": "east",
+      "name": "East lantern",
+      "components": {
+        "lantern": {
+          "type": "lantern",
+          "version": 1,
+          "fields": {"lit": true, "power": 3.5, "caption": "Entrance"}
+        }
+      }
+    }
+  ]
+}
+```
+
+When constructing the runtime world, bind the authored `keke::Object` to the game's `keke::GameObject` before starting it.
+
+```cpp
+if (source.components.contains("lantern"))
+{
+    auto& lamp = object.AddComponent<Lantern>();
+    LanternSchema().Restore(lamp, source);
+}
+```
+
+Use `schema.Store(source, lamp)` to explicitly write the registered members to an authored object. Keep live Play edits isolated. Use `AttachComponent` for defaults, `DetachComponent` for removal and `SetObjectField(source, "components.lantern.power", 4.f)` for a single authored change. Query `ObjectSchema()` for descriptors and `ComponentFields(source)` for values. Simulation updates access ordinary members directly.
+
+A CLI edit file for the existing lantern is
+
+```json
+{
+  "version": 1,
+  "scene": "Hall",
+  "operations": [
+    {"op": "set_field", "object": "east", "field": "components.lantern.power", "value": 4.0}
+  ]
+}
+```
+
+Preview the change before saving against the inspected revision. A prefab instance records edited components as a single map override. Conflicts are detected at that granularity.
+
+## Validation and evolution
+
+Supported field types include booleans, fixed-width integers, float and double, strings, `V2`, `V3`, `Color` and string-to-float maps. Numeric conversion checks finite values and range. Integer fields reject fractional inputs. Unknown types, unknown fields and future versions fail loading. Validators run on a candidate before any bound member is updated. Use `schema.Edit(item, changes)` to validate multiple related fields together. Individual CLI set operations validate one field at a time.
+
+Increment the type version when units or meaning change. For example, replace the declaration with `keke::ComponentSchema<Lantern> schema("lantern", 2);` and register the following step if version 1 stored power in millilumens.
+
+```cpp
+schema.Migrate(1, [](nlohmann::json& fields)
+{
+    const double old = fields.value("power", 2000.0);
+    fields["power"] = old / 1000.0;
+});
+```
+
+Each migration consumes one version and produces the next on a private copy. A missing step rejects the record. Saving emits the current version. Loading does not rewrite source files. Retain fixtures covering defaults, invalid input, previous versions and round trips. Run `yae run keke_scene_tests` from the engine root.

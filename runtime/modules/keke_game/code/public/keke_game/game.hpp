@@ -1,0 +1,169 @@
+#pragma once
+#include <array>
+#include <cctype>
+#include <cmath>
+#include <cstdint>
+#include <edt/math/math.hpp>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+namespace keke
+{
+using V2 = edt::Vec2f;
+using V3 = edt::Vec3f;
+using Color = edt::Vec4f;
+enum class VisualKind
+{
+    Sprite,
+    Mesh
+};
+
+struct Visual
+{
+    VisualKind kind = VisualKind::Sprite;
+    std::filesystem::path asset{};
+    V3 scale{1, 1, 1};
+    float rotation = 0;
+    Color tint{1, 1, 1, 1};
+};
+
+inline void ValidateVisual(const Visual& visual)
+{
+    if (visual.kind != VisualKind::Sprite && visual.kind != VisualKind::Mesh)
+        throw std::invalid_argument("Unknown visual kind");
+    for (std::size_t i = 0; i != 3; ++i)
+        if (!std::isfinite(visual.scale[i]) || visual.scale[i] <= 0.f)
+            throw std::invalid_argument("Visual scale must be positive and finite");
+    if (!std::isfinite(visual.rotation)) throw std::invalid_argument("Visual rotation must be finite");
+    for (std::size_t i = 0; i != 4; ++i)
+        if (!(visual.tint[i] >= 0.f && visual.tint[i] <= 1.f))
+            throw std::invalid_argument("Visual tint must contain values from zero to one");
+    const auto& path = visual.asset;
+    if (path.empty()) return;
+    if (path.is_absolute() || path.string().contains('\0') || path.string().contains('\\'))
+        throw std::invalid_argument("Expected a relative visual asset path");
+    for (const auto& part : path)
+        if (part == ".." || part == "." || part.empty()) throw std::invalid_argument("Invalid visual asset path");
+    auto ext = path.extension().string();
+    for (char& ch : ext) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (visual.kind == VisualKind::Mesh && ext != ".obj") throw std::invalid_argument("A mesh requires an OBJ asset");
+    if (visual.kind == VisualKind::Sprite && ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".ppm")
+        throw std::invalid_argument("A sprite requires a PNG, JPEG or PPM asset");
+}
+
+struct SerializedComponent
+{
+    std::string data;
+};
+struct Object
+{
+    std::string id, name, parent;
+    V3 position{};
+    float speed = 2;
+    bool enabled = true;
+    std::map<std::string, float> properties;
+    std::map<std::string, SerializedComponent> components{};
+    std::optional<Visual> visual{};
+};
+struct SceneSource;
+struct Scene
+{
+    std::string name;
+    std::vector<Object> objects;
+    std::shared_ptr<const SceneSource> source{};
+};
+enum class Key
+{
+    W,
+    A,
+    S,
+    D,
+    Up,
+    Down,
+    Left,
+    Right,
+    Space,
+    E,
+    R,
+    One,
+    Two,
+    Three,
+    Four,
+    Mouse,
+    Count
+};
+struct Input
+{
+    std::array<bool, static_cast<std::size_t>(Key::Count)> held{}, pressed{};
+    V2 cursor{}, delta{};
+    bool Down(Key key) const { return held[static_cast<std::size_t>(key)]; }
+    bool Pressed(Key key) const { return pressed[static_cast<std::size_t>(key)]; }
+};
+enum class AssetRoot
+{
+    Content,
+    Scene
+};
+struct Box
+{
+    V3 center, size;
+    Color color;
+    float yaw = 0;
+    std::filesystem::path texture{}, mesh{};
+    AssetRoot asset_root = AssetRoot::Content;
+};
+struct Sprite
+{
+    V2 center, size;
+    Color color;
+    float angle = 0;
+    std::filesystem::path texture{};
+    AssetRoot asset_root = AssetRoot::Content;
+};
+struct Label
+{
+    V2 position;
+    std::string text;
+    Color color{1, 1, 1, 1};
+};
+struct Frame
+{
+    V3 eye{0, -10, 8}, target{};
+    std::vector<Box> boxes;
+    std::vector<Sprite> sprites;
+    std::vector<Label> labels;
+    std::filesystem::path scene_root{};
+};
+enum class Outcome
+{
+    Running,
+    Won,
+    Lost
+};
+struct Status
+{
+    Outcome outcome{};
+    int score{};
+    std::string message;
+};
+class Game
+{
+public:
+    virtual ~Game() = default;
+    virtual void Tick(const Input& input) = 0;
+    virtual void Draw(Frame& frame) const = 0;
+    virtual std::optional<V3> PositionOf(std::string_view) const { return std::nullopt; }
+    virtual Status Inspect() const = 0;
+};
+enum class GameMode
+{
+    Play,
+    Preview
+};
+std::unique_ptr<Game> CreateGame(const Scene& scene, std::uint64_t seed, GameMode mode = GameMode::Play);
+}  // namespace keke

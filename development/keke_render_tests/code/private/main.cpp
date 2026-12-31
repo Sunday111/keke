@@ -1,0 +1,169 @@
+#include <edt/functional/on_scope_leave.hpp>
+#include <iostream>
+#include <keke_klvk/projection.hpp>
+#include <keke_klvk/renderer.hpp>
+#include <keke_scene/visuals.hpp>
+#include <klvk/application.hpp>
+#include <klvk/filesystem/filesystem.hpp>
+#include <klvk/image/image_decoder.hpp>
+#include <random>
+#include <stdexcept>
+
+namespace
+{
+namespace fs = std::filesystem;
+using namespace keke;
+
+void Require(bool condition, const char* diagnostic)
+{
+    if (!condition) throw std::runtime_error(diagnostic);
+}
+
+void CheckVisuals(Frame& frame, const fs::path& root)
+{
+    Scene scene;
+    scene.objects.resize(3);
+    auto& group = scene.objects[0];
+    group.id = "group";
+    group.position = {1, 2, 0};
+    group.enabled = false;
+    auto& sprite = scene.objects[1];
+    sprite.parent = group.id;
+    sprite.id = "badge";
+    sprite.position = {-5, -5, 0};
+    sprite.visual = Visual{VisualKind::Sprite, "blue.ppm", {2, 1, 1}, 0.5f};
+    auto& mesh = scene.objects[2];
+    mesh.parent = group.id;
+    mesh.id = "mesh";
+    mesh.position = {-5, -2, 0};
+    mesh.visual = Visual{VisualKind::Mesh, "panel.obj", {3, 3, 3}, 0.2f};
+    AppendVisuals(frame, scene, root);
+    Require(frame.sprites.size() == 3 && frame.boxes.size() == 3, "Inactive child still visible");
+    group.enabled = true;
+    AppendVisuals(frame, scene, root);
+    Require(frame.sprites.size() == 4 && frame.boxes.size() == 4, "Missing visuals");
+    const auto& badge = frame.sprites.back();
+    Require(
+        badge.center == V2{320, 600} && badge.size == V2{160, 80} && badge.angle < 0.f,
+        "Incorrect sprite transform");
+    Require(frame.boxes.back().center == V3{-4, 0, 0} && frame.boxes.back().yaw > 0.f, "Incorrect mesh transform");
+    for (const char* rejected : {"../image.ppm", "/root.png", "mesh.obj", "icons/./file.png"})
+    {
+        sprite.visual->asset = rejected;
+        try
+        {
+            ValidateVisual(*sprite.visual);
+        }
+        catch (const std::invalid_argument&)
+        {
+            continue;
+        }
+        throw std::runtime_error("Unexpected sprite asset accepted");
+    }
+}
+
+class RenderTest final : public klvk::Application
+{
+public:
+    explicit RenderTest(fs::path content) : content_(std::move(content)) {}
+
+private:
+    void Initialize() override
+    {
+        klvk::Application::Initialize();
+        renderer_ = std::make_unique<Renderer>(*this, content_);
+    }
+
+    void Tick() override
+    {
+        Frame frame{};
+        frame.boxes.push_back({{0, 0, 0}, {3, 3, 3}, {0, 1, 1, 1}, 0.4f});
+        frame.boxes.push_back({{4, 0, 0}, {3, 3, 3}, {1, 0, 0, 1}, 0.f, {}, "panel.obj"});
+        frame.boxes.push_back({{0, 5, -4}, {3, 3, 3}, {1, 0, 0, 1}});
+        frame.sprites.push_back({{150, 150}, {180, 180}, {1, 0, 0, 1}});
+        frame.sprites.push_back({{290, 150}, {180, 180}, {1, 1, 1, 1}, 0.4f, "blue.ppm"});
+        frame.sprites.push_back({{440, 150}, {180, 180}, {0, 1, 0, 1}});
+
+        CheckVisuals(frame, content_ / "level");
+        const V2 offset{50, 70};
+        const V2 size{550, 300};
+        const Projection projection{frame, offset, size};
+        const V3 vertex{5.5f, 0.f, 1.5f};
+        const V2 pixel = projection.Project(vertex).value();
+        Require(
+            (projection.Ray(pixel) - (vertex - frame.eye).Normalized()).Length() < 1.e-4f,
+            "Invalid perspective ray");
+        Require(projection.Pick(frame.boxes, projection.Project({0, 0, 0}).value()) == 0, "Expected nearest box");
+        Require(!projection.Pick(frame.boxes, {0, 0}), "Picked outside the view");
+        renderer_->Draw(frame, offset, size);
+        if (++tick_ == 5)
+        {
+            klvk::Filesystem::WriteFile(content_ / "level" / "blue.ppm", klvk::AsBytes("P6\n1 1\n255\n\377\001\377"));
+            renderer_->InvalidateScene();
+        }
+        frame.boxes[0].color = {1, 0, 1, 1};
+        renderer_->Draw(frame, {630, 100}, {300, 200});
+    }
+
+    u32 tick_ = 0;
+    fs::path content_;
+    std::unique_ptr<Renderer> renderer_;
+};
+
+void ExerciseRenderer()
+{
+    const auto dir = fs::temp_directory_path() / ("keke-render-" + std::to_string(std::random_device{}()));
+    Require(fs::create_directory(dir), "Failed to reserve capture directory");
+    auto cleanup = edt::OnScopeLeave(
+        [&]
+        {
+            std::error_code ec;
+            fs::remove_all(dir, ec);
+        });
+    klvk::Filesystem::WriteFile(dir / "panel.obj", klvk::AsBytes("v -0.5 0 0\nv 0.25 0 -0.5\nv 0.5 0 0.5\nf 1 2 3\n"));
+    klvk::Filesystem::WriteFile(dir / "blue.ppm", klvk::AsBytes("P6\n1 1\n255\n\001\001\377"));
+    fs::create_directory(dir / "level");
+    fs::copy_file(dir / "panel.obj", dir / "level" / "panel.obj");
+    klvk::Filesystem::WriteFile(dir / "level" / "blue.ppm", klvk::AsBytes("P6\n1 1\n255\n\377\377\001"));
+    const auto capture = dir / "shot.png";
+    klvk::RunArguments args;
+    auto& run = args.config.emplace();
+    run.presentation = klvk::Presentation::Offscreen;
+    run.framebuffer_size = edt::Vec2<u32>{1000, 400};
+    run.clock.fixed_step_ns = 16'666'667;
+    run.captures.push_back({.frame = 5, .time_ns = {}, .path = capture, .include_ui = false});
+    run.exit.frame = 5;
+    RenderTest(dir).RunWithArguments(std::move(args));
+
+    std::vector<u8> encoded;
+    klvk::Filesystem::ReadFile(capture, encoded);
+    const auto image = klvk::DecodeImage(encoded, klvk::PixelFormat::RGBA8);
+    Require(image && image->size == edt::Vec2<u32>{1000, 400}, "Invalid capture size");
+    const auto sample = [&](edt::Vec2<u32> pixel)
+    {
+        const auto* channels = image->pixels.data() + 4 * (pixel.y() * image->size.x() + pixel.x());
+        return std::array{channels[0] > 65, channels[1] > 65, channels[2] > 65};
+    };
+    Require(sample({95, 125}) == std::array{true, false, false}, "Wrong first batch");
+    Require(sample({170, 125}) == std::array{false, false, true}, "Wrong PPM texture");
+    Require(sample({240, 125}) == std::array{false, true, false}, "Wrong last batch");
+    Require(sample({325, 220}) == std::array{false, true, true}, "First view overwritten or bad depth test");
+    Require(sample({405, 215}) == std::array{true, false, false}, "Missing OBJ triangle");
+    Require(sample({188, 320}) == std::array{true, true, false}, "Scene asset shadowed by content asset");
+    Require(sample({705, 267}) == std::array{true, false, true}, "Second view used stale scene asset after reload");
+    Require(sample({780, 200}) == std::array{true, false, true}, "Missing second view");
+}
+}  // namespace
+
+int main()
+{
+    try
+    {
+        ExerciseRenderer();
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

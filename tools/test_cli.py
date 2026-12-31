@@ -1,0 +1,158 @@
+"""Verify CLI protocols and scenarios against built hosts without a graphics device."""
+
+import argparse
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "development/examples"
+GAMES = ("drift_orchard", "lantern_vault", "switchyard")
+
+
+def run(cli, *args, status=0):
+    process = subprocess.run([cli, *args, "--json"], capture_output=True, text=True, timeout=30)
+    reply = json.loads(process.stdout)
+    if process.returncode != status or reply["success"] != (status == 0) or reply["version"] != 1:
+        raise AssertionError((process.args, process.returncode, reply, process.stderr))
+    if status and not reply["diagnostics"]:
+        raise AssertionError(f"Missing diagnostics for {process.args}")
+    return reply
+
+
+def scenarios(bin_dir):
+    for game in GAMES:
+        cli = bin_dir / f"{game}_cli"
+        project = EXAMPLES / game / "content" / game / "scene.json"
+        run(cli, "validate", "--project", project)
+        files = sorted((EXAMPLES / game / "tests").glob("*.json"))
+        if not files:
+            raise AssertionError(f"No scenarios for {game}")
+        for scenario in files:
+            run(cli, "scenario", "run", scenario, "--project", project)
+        alternate = sorted((EXAMPLES / game / "tests/alternate").glob("*.json"))
+        for scenario in alternate:
+            run(cli, "scenario", "run", scenario, "--project", project.with_name(scenario.name))
+        print(f"{game} passed {len(files) + len(alternate)} scenarios")
+
+
+def transactions(bin_dir, temp):
+    cli = bin_dir / "drift_orchard_cli"
+    scene = temp / "scene.json"
+    request = temp / "changes.json"
+    shutil.copyfile(EXAMPLES / "drift_orchard/content/drift_orchard/scene.json", scene)
+
+    def call(*args, status=0):
+        return run(cli, *args, "--project", scene, status=status)
+
+    def prepare(value, status=0):
+        op = {"op": "set_field", "object": "player", "field": "speed", "value": value}
+        request.write_text(json.dumps({"version": 1, "operations": [op]}))
+        return call("scene", "apply", request, "--dry-run", status=status)
+
+    before = scene.read_bytes()
+    revision = call("scene", "inspect")["revision"]
+    call("schema", "describe", "Object")
+    call("scene", "validate")
+    call("project", "inspect")
+    call("simulate", "--ticks", "0")
+    prepare("invalid", status=3)
+    preview = prepare(2.5)
+    call("scene", "apply", request, status=2)
+    if not preview["data"]["diff"] or scene.read_bytes() != before:
+        raise AssertionError("Invalid or mutating preview")
+    commit = call("scene", "apply", request, "--expect-revision", revision)
+    if commit["data"]["diff"] != preview["data"]["diff"] or commit["revision"] == revision:
+        raise AssertionError("Commit did not match preview")
+    saved = scene.read_bytes()
+    call("scene", "apply", request, "--expect-revision", revision, status=4)
+    objects = call("scene", "inspect")["data"]["objects"]
+    if next(obj for obj in objects if obj["id"] == "player")["speed"] != 2.5 or scene.read_bytes() != saved:
+        raise AssertionError("Stale write modified the scene or failed to preserve the speed")
+
+    visual = {"op": "set_field", "object": "player", "field": "visual", "value": {"kind": "sprite"}}
+    scale = {"op": "set_field", "object": "player", "field": "visual.scale", "value": [2, 1, 1]}
+    request.write_text(json.dumps({"version": 1, "operations": [visual, scale]}))
+    call("scene", "apply", request, "--expect-revision", commit["revision"])
+    objects = call("scene", "inspect")["data"]["objects"]
+    if next(obj for obj in objects if obj["id"] == "player")["visual"]["scale"] != [2, 1, 1]:
+        raise AssertionError("Visual edit lost its scale")
+    visual["value"]["asset"] = "../outside.png"
+    request.write_text(json.dumps({"version": 1, "operations": [visual]}))
+    call("scene", "apply", request, "--dry-run", status=3)
+
+    visual["value"]["asset"] = "missing.png"
+    request.write_text(json.dumps({"version": 1, "operations": [visual]}))
+    call("scene", "apply", request, "--dry-run", status=3)
+    request.write_text('{"ticks":2,"checks":[{"tick":1,"outcome":"lost"}],"expect":{"outcome":"lost"}}')
+    if call("scenario", "run", request, status=5)["data"]["tick"] != 1:
+        raise AssertionError("Did not identify the first failed assertion")
+    request.write_text('{"ticks":1,"ticks":2,"expect":{"outcome":"lost"}}')
+    call("scenario", "run", request, status=3)
+    call("simulate", "--ticks", "-1", status=2)
+    call("scenario", "run", temp / "missing.json", status=6)
+    print("Transaction and diagnostic checks passed")
+
+
+def prefabs(bin_dir, temp):
+    cli = bin_dir / "lantern_vault_cli"
+    scene = temp / "scene.json"
+    request = temp / "changes.json"
+    for operation in ("revert", "apply_override", "unpack"):
+        shutil.copyfile(EXAMPLES / "lantern_vault/content/lantern_vault/scene.json", scene)
+        request.write_text(json.dumps({"version": 1, "operations": [{"op": operation, "object": "ice/case"}]}))
+        run(cli, "prefab", "inspect", "Lantern", "--project", scene)
+        apply = ("scene", "apply", request, "--project", scene)
+        preview = run(cli, *apply, "--dry-run")
+        commit = run(cli, *apply, "--expect-revision", preview["revision"])
+        if commit["revision"] == preview["revision"] or commit["data"]["diff"] != preview["data"]["diff"]:
+            raise AssertionError(f"Invalid prefab change for {operation}")
+        run(cli, "validate", "--project", scene)
+    print("Prefab operations passed")
+
+
+def assets(bin_dir, temp):
+    cli = bin_dir / "lantern_vault_cli"
+    content = temp / "content" / "lantern_vault"
+    content.mkdir(parents=True)
+    source = EXAMPLES / "lantern_vault/content/lantern_vault"
+    scene = content / "scene.json"
+    shutil.copyfile(source / "scene.json", scene)
+    shutil.copyfile(source / "arch.obj", content / "arch.obj")
+
+    def asset(*args, status=0):
+        return run(cli, "asset", *args, "--project", scene, status=status)
+
+    base = asset("list")["revision"]
+    imported = asset("import", "arch.obj", "--expect-revision", base)
+    asset_id = imported["data"]["id"]
+    asset("validate")
+    asset("dependencies", asset_id)
+    asset("move", asset_id, "tower.obj", "--expect-revision", base, status=4)
+    manifest = content / "required-assets.json"
+    manifest.write_text('["arch.obj"]')
+    asset("move", asset_id, "tower.obj", "--expect-revision", asset("list")["revision"], status=3)
+    manifest.unlink()
+    moved = asset("move", asset_id, "tower.obj", "--expect-revision", imported["revision"])
+    if moved["data"]["id"] != asset_id or not (content / "tower.obj").exists():
+        raise AssertionError("Move lost the asset identity or destination")
+    asset("validate")
+    print("Asset workflow passed")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bin", type=Path, default=ROOT / "build/bin", help="Built CLI directory")
+    bin_dir = parser.parse_args().bin.resolve()
+    scenarios(bin_dir)
+    with tempfile.TemporaryDirectory(prefix="keke-cli-") as folder:
+        transactions(bin_dir, Path(folder))
+        prefabs(bin_dir, Path(folder))
+        assets(bin_dir, Path(folder))
+
+
+if __name__ == "__main__":
+    main()

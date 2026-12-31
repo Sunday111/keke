@@ -1,0 +1,164 @@
+{
+  "ticks": 565,
+  "seed": 7,
+  "inputs": [
+    {
+      "tick": 1,
+      "keys": [
+        "W",
+        "E"
+      ]
+    },
+    {
+      "tick": 2,
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "tick": 190,
+      "keys": [
+        "W",
+        "E"
+      ]
+    },
+    {
+      "tick": 191,
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "tick": 240,
+      "keys": [
+        "W",
+        "E"
+      ]
+    },
+    {
+      "tick": 241,
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "tick": 242,
+      "keys": [
+        "W",
+        "E"
+      ]
+    },
+    {
+      "tick": 243,
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "tick": 370,
+      "keys": [
+        "W",
+        "E"
+      ]
+    },
+    {
+      "tick": 371,
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "tick": 372,
+      "keys": [
+        "W",
+        "E"
+      ]
+    },
+    {
+      "tick": 373,
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "tick": 374,
+      "keys": [
+        "E"
+      ]
+    },
+    {
+      "tick": 381,
+      "keys": [
+        "R"
+      ]
+    },
+    {
+      "tick": 382,
+      "keys": [
+        "E",
+        "W"
+      ]
+    },
+    {
+      "tick": 383,
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "tick": 384,
+      "keys": [
+        "W",
+        "E"
+      ]
+    },
+    {
+      "tick": 385,
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "tick": 450,
+      "keys": [
+        "E",
+        "W"
+      ]
+    },
+    {
+      "tick": 451,
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "tick": 561,
+      "keys": [
+        "R"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "tick": 190,
+      "score": 1
+    },
+    {
+      "tick": 370,
+      "score": 2
+    },
+    {
+      "tick": 380,
+      "outcome": "lost"
+    },
+    {
+      "tick": 560,
+      "outcome": "won",
+      "score": 3
+    }
+  ],
+  "expect": {
+    "outcome": "running",
+    "score": 0
+  }
+}

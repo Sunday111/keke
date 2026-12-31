@@ -1,0 +1,17 @@
+{
+    "seed": 7,
+    "ticks": 295,
+    "inputs": [
+        {"tick": 1, "keys": ["S"]},
+        {"tick": 25, "keys": []},
+        {"tick": 201, "keys": ["R"]},
+        {"tick": 202, "keys": ["D"]},
+        {"tick": 218, "keys": []}
+    ],
+    "checks": [
+        {"tick": 200, "outcome": "lost"},
+        {"tick": 201, "outcome": "running", "score": 0, "message": "Shields 3   Sun +"},
+        {"tick": 220, "outcome": "running", "score": 1}
+    ],
+    "expect": {"outcome": "running", "score": 1}
+}

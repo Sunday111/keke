@@ -1,0 +1,13 @@
+{
+    "modules_dir": "desktop/modules",
+    "dependencies": {
+        "packages": [
+            {
+                "link": "https://github.com/Sunday111/klvk main",
+                "packages": [
+                    "klvk"
+                ]
+            }
+        ]
+    }
+}

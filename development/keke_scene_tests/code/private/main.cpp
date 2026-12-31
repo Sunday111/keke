@@ -1,0 +1,276 @@
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <keke_scene/scene.hpp>
+#include <keke_scene/schema.hpp>
+#include <nlohmann/json.hpp>
+#include <stdexcept>
+
+namespace
+{
+using namespace keke;
+using Json = nlohmann::json;
+
+bool Near(float a, float b)
+{
+    return std::abs(a - b) < 0.00001f;
+}
+
+void Check(bool condition)
+{
+    if (!condition) throw std::runtime_error("Scene invariant failed");
+}
+
+template <class Error = std::exception, class Fn>
+void Reject(Fn action)
+{
+    try
+    {
+        action();
+    }
+    catch (const Error&)
+    {
+        return;
+    }
+    throw std::runtime_error("Invalid scene operation was accepted");
+}
+
+void TestSchema(const std::filesystem::path& path)
+{
+    struct Charge
+    {
+        Charge() = default;
+        Charge(const Charge&) = delete;
+        Charge& operator=(const Charge&) = delete;
+        std::uint8_t remaining = 5;
+        std::uint16_t capacity = 10;
+        bool reusable = true;
+        std::string label = "Charge";
+        V2 offset{1, 2};
+        Color colour{1, 1, 0, 1};
+    };
+    ComponentSchema<Charge> schema("charge", 2);
+    schema.Field<&Charge::remaining>("left", "Remaining")
+        .Field<&Charge::capacity>("max", "Capacity")
+        .Field<&Charge::reusable>("reusable", "Reusable")
+        .Field<&Charge::label>("label", "Name")
+        .Field<&Charge::offset>("offset", "Offset", {.unit = "m"})
+        .Field<&Charge::colour>("colour", "Tint")
+        .Check(
+            [](const Charge& value)
+            {
+                if (value.remaining > value.capacity) throw std::invalid_argument("Charge exceeds capacity");
+            })
+        .Migrate(
+            1,
+            [](Json& fields)
+            {
+                fields["left"] = fields.at("current");
+                fields.erase("current");
+            });
+    Reject([&] { schema.Field<&Charge::label>("left", "Duplicate"); });
+    RegisterComponentSchema(schema);
+    Reject([&] { RegisterComponentSchema(schema); });
+    Check(ObjectSchema().at("components").at("charge").at("fields").at("left").at("type") == "u8");
+    Charge charge;
+    Reject([&] { schema.Edit(charge, Json{{"left", 12}}); });
+    Reject([&] { schema.Edit(charge, Json{{"left", -1}}); });
+    Reject([&] { schema.Edit(charge, Json{{"left", 256}}); });
+    Reject([&] { schema.Edit(charge, Json{{"left", 2.3}}); });
+    Reject([&] { schema.Edit(charge, Json{{"reusable", 1}}); });
+    Check(charge.remaining == 5 && charge.reusable);
+    schema.Edit(charge, Json{{"max", 15}, {"left", 12}});
+    Check(charge.remaining == 12 && charge.capacity == 15);
+    auto scene = SceneFromJson(Json::parse(R"({
+        "name":"Demo","objects":[{"id":"a","name":"A",
+            "components":{"charge":{"type":"charge","version":1,"fields":{"current":3}}}}]
+    })"));
+    auto& item = scene.objects[0];
+    Check(schema.Restore(charge, item) && charge.remaining == 3);
+    Reject([&] { SetObjectField(item, "components.charge.left", 11); });
+    SetObjectField(item, "components.charge.label", "Battery");
+    SetObjectField(item, "speed", 2.5);
+    SetObjectField(item, "visual", Json{{"kind", "mesh"}, {"asset", "house.obj"}});
+    Reject([&] { SetObjectField(item, "visual.asset", "../house.obj"); });
+    Reject([&] { SetObjectField(item, "visual.scale", Json::array({1, 0, 2})); });
+    Check(item.visual && item.visual->asset == "house.obj");
+    Check(ComponentFields(item).at("charge").at("label") == "Battery" && Near(item.speed, 2.5f));
+    SaveScene(path, scene);
+    Check(SceneDocument(LoadScene(path)) == SceneDocument(scene));
+    DetachComponent(item, "charge");
+    Check(!schema.Restore(charge, item));
+    AttachComponent(item, "charge");
+    Check(schema.Restore(charge, item) && charge.remaining == 5);
+    charge.remaining = 4;
+    schema.Store(item, charge);
+    Check(ComponentFields(item).at("charge").at("left") == 4);
+    auto raw = SceneJson(scene);
+    raw["objects"][0]["components"]["charge"]["version"] = 3;
+    Reject([&] { SceneFromJson(raw); });
+}
+
+void TestGraph()
+{
+    auto scene = SceneFromJson(Json::parse(R"({
+        "name":"Rooms","objects":[
+        {"id":"lens","name":"Lens","parent":"lamp","position":[1,0,0]},
+        {"id":"lamp","name":"Lamp","parent":"a","position":[2,0,0]},
+        {"id":"a","name":"A","position":[10,0,0]},
+        {"id":"b","name":"B","position":[30,0,0],"enabled":false}]
+    })"));
+    Check(Near(WorldPosition(scene, scene.objects[0]).x(), 13));
+    Check(Active(scene, scene.objects[0]));
+    auto before = SceneJson(scene);
+    Reject([&] { Reparent(scene, "a", "lens"); });
+    Check(before == SceneJson(scene));
+    Reparent(scene, "lamp", "b");
+    Check(Near(scene.objects[1].position.x(), -18));
+    Check(Near(WorldPosition(scene, scene.objects[0]).x(), 13));
+    Check(!Active(scene, scene.objects[0]));
+    Reparent(scene, "lamp", "a", false);
+    Check(Near(WorldPosition(scene, scene.objects[0]).x(), -7));
+    Reject([&] { Reparent(scene, "lamp", "missing"); });
+    scene.objects.push_back(scene.objects[0]);
+    Reject([&] { Validate(scene); });
+}
+
+void TestFiles(const std::filesystem::path& path)
+{
+    std::ofstream(path) << R"({"name":"A","objects":[]})";
+    auto first = LoadScene(path);
+    const auto original = Revision(first);
+    const auto written = SaveScene(path, first, original);
+    Check(written != original);
+    auto second = LoadScene(path);
+    Check(Revision(second) == written);
+    second.name = "B";
+    const auto later = SaveScene(path, second, written);
+    first.name = "C";
+    Reject<StaleRevision>([&] { SaveScene(path, first, written); });
+    Check(later != written && Revision(LoadScene(path)) == later);
+
+    auto scene = SceneFromJson(Json::parse(R"({"name":"Scene","objects":[{"id":"player","name":"Player"}]})"));
+    SaveScene(path, scene);
+    auto loaded = LoadScene(path);
+    Check(SceneJson(scene) == SceneJson(loaded));
+    const auto initial = Revision(loaded);
+    SaveScene(path, loaded, initial);
+    Check(Revision(LoadScene(path)) == initial);
+    loaded.objects[0].speed = 3;
+    SaveScene(path, loaded, initial);
+    Reject<StaleRevision>([&] { SaveScene(path, scene, initial); });
+    Check(Near(LoadScene(path).objects[0].speed, 3));
+    const auto current = Revision(LoadScene(path));
+    std::ofstream(path, std::ios::app) << " ";
+    Reject<StaleRevision>([&] { SaveScene(path, scene, current); });
+    loaded.objects[0].speed = std::numeric_limits<float>::infinity();
+    Reject([&] { SaveScene(path, loaded); });
+    Check(Near(LoadScene(path).objects[0].speed, 3));
+
+    for (const auto* invalid :
+         {R"({"name":"a","name":"b","objects":[]})",
+          R"({"name":"a","objects":[],"version":2})",
+          R"({"name":"a","objects":[],"unknown":true})",
+          R"({"name":"a","objects":[{"id":"m","name":"M","speed":"2"}]})",
+          R"({"name":"a","objects":[{"id":"m","name":"M","position":[0,0]}]})",
+          R"({"name":"a","objects":[{"id":"m","name":"M","parent":"absent"}]})"})
+    {
+        std::ofstream(path) << invalid;
+        Reject([&] { LoadScene(path); });
+    }
+}
+
+void TestPrefabs(const std::filesystem::path& path)
+{
+    auto json = Json::parse(R"({
+        "name":"Hall","objects":[],
+        "prefabs":{
+          "lamp":{"objects":[{"id":"lens","name":"Lens","speed":2}]},
+          "room":{"objects":[{"id":"base","name":"Base"}],
+             "instances":[{"id":"lamp","prefab":"lamp","parent":"base"}]}
+        },
+        "instances":[
+          {"id":"left","prefab":"room","overrides":{"lamp/lens":{"speed":{"base":2,"value":4}}}},
+          {"id":"right","prefab":"room"}
+        ]
+    })");
+    auto scene = SceneFromJson(json);
+    Check(scene.objects.size() == 4);
+    Check(scene.objects[1].id == "left/lamp/lens" && scene.objects[1].parent == "left/base");
+    Check(Near(scene.objects[1].speed, 4) && Near(scene.objects[3].speed, 2));
+    scene.objects[1].speed = 5;
+    SaveScene(path, scene);
+    auto loaded = LoadScene(path);
+    Check(SceneJson(loaded) == SceneJson(scene));
+    Check(
+        Json::parse(std::ifstream(path))
+            .at("instances")
+            .at(0)
+            .at("overrides")
+            .at("lamp/lens")
+            .at("speed")
+            .at("value") == 5);
+    Check(IsPrefabObject(loaded, "left/lamp/lens"));
+    Reject([&] { Reparent(loaded, "left/lamp/lens", "right/base"); });
+    RevertOverrides(loaded, "left/lamp/lens");
+    Check(Near(loaded.objects[1].speed, 2));
+    ApplyOverrides(scene, "left/lamp/lens");
+    Check(Near(scene.objects[1].speed, 5) && Near(scene.objects[3].speed, 5));
+    scene.objects[1].speed = 6;
+    scene.objects[3].speed = 7;
+    const auto before = SceneDocument(scene);
+    Reject([&] { ApplyOverrides(scene, "left/lamp/lens"); });
+    Check(SceneDocument(scene) == before);
+    Unpack(scene, "left/lamp/lens");
+    Check(!IsPrefabObject(scene, "left/lamp/lens") && IsPrefabObject(scene, "right/lamp/lens"));
+    SaveScene(path, scene);
+    Check(SceneDocument(LoadScene(path)) == SceneDocument(scene));
+    auto variant = json;
+    variant["prefabs"]["blue"] = Json::parse(R"({
+        "base":"room","objects":[{"id":"flag","name":"Flag","parent":"base"}],
+        "removed":["lamp/lens"],"overrides":{"base":{"name":{"base":"Base","value":"Blue"}}}
+    })");
+    variant["instances"][1]["prefab"] = "blue";
+    auto edited = SceneFromJson(variant);
+    Check(edited.objects[2].id == "right/flag" && edited.objects[3].name == "Blue");
+    edited.objects[3].speed = 9;
+    ApplyOverrides(edited, "right/base");
+    Check(Near(edited.objects[3].speed, 9));
+    Check(SceneDocument(edited).at("prefabs").at("blue").at("overrides").at("base").at("speed").at("value") == 9);
+    variant["prefabs"]["blue"]["removed"] = {"missing"};
+    Reject([&] { SceneFromJson(variant); });
+    json["prefabs"]["lamp"]["objects"][0]["speed"] = 3;
+    Reject([&] { SceneFromJson(json); });
+    json["prefabs"]["lamp"]["objects"][0]["speed"] = 0.77;
+    json["instances"][0]["overrides"]["lamp/lens"]["speed"]["base"] = 0.77;
+    Check(Near(SceneFromJson(json).objects[1].speed, 4));
+    json["instances"][0].erase("overrides");
+    json["prefabs"]["room"]["instances"][0]["prefab"] = "room";
+    Reject([&] { SceneFromJson(json); });
+}
+
+struct Fixture
+{
+    std::string directory = "/tmp/keke-scene-XXXXXX";
+    Fixture()
+    {
+        if (!mkdtemp(directory.data())) throw std::runtime_error("Cannot create fixture");
+    }
+    ~Fixture()
+    {
+        std::error_code ec;
+        std::filesystem::remove_all(directory, ec);
+    }
+};
+}  // namespace
+
+int main()
+{
+    Fixture fixture;
+    TestSchema(fixture.directory + "/schema.json");
+    TestGraph();
+    TestFiles(fixture.directory + "/scene.json");
+    TestPrefabs(fixture.directory + "/nested.json");
+    std::cout << "Scene tests passed\n";
+}

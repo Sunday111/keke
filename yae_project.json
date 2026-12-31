@@ -1,0 +1,19 @@
+{
+    "name": "keke",
+    "cpp": {
+        "standard": "23"
+    },
+    "default_configuration": {
+        "build_dir": "build",
+        "build_targets": [
+            "keke_world_tests",
+            "keke_scene_tests",
+            "keke_import_tests"
+        ],
+        "run_target": "keke_world_tests",
+        "yae-toolchain": {
+            "compiler": "clang",
+            "linker": "ld"
+        }
+    }
+}

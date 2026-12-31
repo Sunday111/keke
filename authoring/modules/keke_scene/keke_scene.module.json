@@ -1,0 +1,10 @@
+{
+    "ModuleType": "Library",
+    "Dependencies": {
+        "Public": [
+            "keke_game",
+            "nlohmann_json"
+        ],
+        "Private": []
+    }
+}

@@ -1,0 +1,14 @@
+{
+    "ModuleType": "Library",
+    "Dependencies": {
+        "Public": [
+            "keke_scene",
+            "kiki"
+        ],
+        "Private": [
+            "keke_klvk",
+            "keke_desktop",
+            "keke_assets"
+        ]
+    }
+}

@@ -1,0 +1,29 @@
+{
+  "ticks":1440,
+  "seed":7,
+  "inputs":[
+    {"tick":1,"keys":["Mouse"],"cursor":[433,595]},
+    {"tick":2,"keys":[]},
+    {"tick":84,"keys":["One"]},
+    {"tick":85,"keys":[]},
+    {"tick":241,"keys":["One","Two"]},
+    {"tick":242,"keys":[]},
+    {"tick":481,"keys":["One","Three"]},
+    {"tick":482,"keys":[]},
+    {"tick":721,"keys":["One","Two"]},
+    {"tick":722,"keys":[]},
+    {"tick":961,"keys":["Two"]},
+    {"tick":962,"keys":[]},
+    {"tick":1201,"keys":["One","Three"]},
+    {"tick":1202,"keys":[]}
+  ],
+  "checks":[
+    {"tick":239,"score":0},
+    {"tick":240,"score":1},
+    {"tick":480,"score":2},
+    {"tick":720,"score":3},
+    {"tick":960,"score":4},
+    {"tick":1200,"score":5}
+  ],
+  "expect":{"outcome":"won","score":6}
+}

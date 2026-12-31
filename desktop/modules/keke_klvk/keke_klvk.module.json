@@ -1,0 +1,15 @@
+{
+    "ModuleType": "Library",
+    "Dependencies": {
+        "Public": [
+            "keke_game",
+            "klvk"
+        ],
+        "Private": [
+            "keke_import"
+        ]
+    },
+    "CopyDirectoriesAfterBuild": [
+        "content"
+    ]
+}

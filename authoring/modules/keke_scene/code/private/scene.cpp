@@ -1,0 +1,612 @@
+#include <algorithm>
+#include <cmath>
+#include <keke_scene/scene.hpp>
+#include <keke_scene/schema.hpp>
+#include <nlohmann/json.hpp>
+#include <unordered_set>
+
+#include "scene_file.hpp"
+
+namespace keke
+{
+using Json = nlohmann::json;
+
+struct SceneSource
+{
+    std::string revision;
+    std::string initial;
+    Json prefabs;
+    Json instances;
+    std::map<std::string, Json> inherited;
+};
+
+namespace
+{
+void CheckKeys(const Json& record, std::initializer_list<std::string_view> allowed)
+{
+    if (!record.is_object()) throw std::invalid_argument("Expected an object");
+    for (const auto& [key, value] : record.items())
+        if (std::ranges::find(allowed, key) == allowed.end()) throw std::invalid_argument("Unknown field " + key);
+}
+
+const ComponentSchema<Object>& ObjectDescriptor()
+{
+    static const auto schema = []
+    {
+        ComponentSchema<Object> result("Object");
+        result.Field<&Object::id>("id", "Object ID", {.required = true, .editable = false})
+            .Field<&Object::name>("name", "Name", {.required = true})
+            .Field<&Object::parent>("parent", "Parent", {.editable = false})
+            .Field<&Object::position>("position", "Position", {.unit = "m"})
+            .Field<&Object::speed>("speed", "Speed", {.unit = "m/s"})
+            .Field<&Object::enabled>("enabled", "Enabled")
+            .Field<&Object::properties>("properties", "Properties", {.editable = false})
+            .Check(
+                [](const Object& item)
+                {
+                    if (item.id.empty() || item.name.empty())
+                        throw std::invalid_argument("A scene object requires id and name");
+                });
+        return result;
+    }();
+    return schema;
+}
+
+using Bindings = std::map<std::string, schema_detail::Binding, std::less<>>;
+
+struct Registry
+{
+    Bindings types;
+    bool frozen = false;
+};
+
+Registry& RegistryStorage()
+{
+    static Registry registry;
+    return registry;
+}
+
+const Bindings& Types()
+{
+    static const auto& fields = []() -> const Bindings&
+    {
+        auto& registry = RegistryStorage();
+        registry.frozen = true;
+        return registry.types;
+    }();
+    return fields;
+}
+
+Json Update(const std::string& type, const Json& record, const Json& changes = Json::object())
+{
+    const auto& types = Types();
+    auto it = types.find(type);
+    if (it == types.end()) throw std::invalid_argument("Unknown component " + type);
+    return it->second.update(record, changes);
+}
+
+Visual DecodeVisual(const Json& value)
+{
+    CheckKeys(value, {"kind", "asset", "scale", "rotation", "tint"});
+    Visual visual;
+    const auto kind = value.at("kind").get<std::string>();
+    if (kind == "sprite")
+        visual.kind = VisualKind::Sprite;
+    else if (kind == "mesh")
+        visual.kind = VisualKind::Mesh;
+    else
+        throw std::invalid_argument("Expected sprite or mesh");
+    visual.asset = value.value("asset", std::string{});
+    if (value.contains("scale")) visual.scale = schema_detail::Read<V3>(value.at("scale"));
+    if (value.contains("rotation")) visual.rotation = schema_detail::Read<float>(value.at("rotation"));
+    if (value.contains("tint")) visual.tint = schema_detail::Read<Color>(value.at("tint"));
+    ValidateVisual(visual);
+    return visual;
+}
+
+Json EncodeVisual(const Visual& visual)
+{
+    return {
+        {"kind", visual.kind == VisualKind::Sprite ? "sprite" : "mesh"},
+        {"asset", visual.asset.generic_string()},
+        {"scale", schema_detail::Encode(visual.scale)},
+        {"rotation", visual.rotation},
+        {"tint", schema_detail::Encode(visual.tint)}};
+}
+
+Object Decode(const Json& record)
+{
+    Object item;
+    if (!record.contains("components") && !record.contains("visual"))
+    {
+        ObjectDescriptor().LoadFields(item, record);
+        return item;
+    }
+    auto fields = record;
+    fields.erase("components");
+    fields.erase("visual");
+    ObjectDescriptor().LoadFields(item, fields);
+    if (record.contains("visual") && !record.at("visual").is_null()) item.visual = DecodeVisual(record.at("visual"));
+    if (record.contains("components"))
+    {
+        const auto& components = record.at("components");
+        if (!components.is_object()) throw std::invalid_argument("Expected component map on " + item.id);
+        for (const auto& [type, data] : components.items())
+            item.components.emplace(type, SerializedComponent{Update(type, data).dump()});
+    }
+    return item;
+}
+
+Json Encode(const Object& item)
+{
+    auto fields = ObjectDescriptor().Fields(item);
+    fields["visual"] = item.visual ? EncodeVisual(*item.visual) : Json(nullptr);
+    fields["components"] = Json::object();
+    for (const auto& [key, data] : item.components) fields["components"][key] = Json::parse(data.data);
+    return fields;
+}
+
+std::vector<Object> Locals(const Json& document)
+{
+    const auto& records = document.at("objects");
+    if (!records.is_array() || records.size() > 100000)
+        throw std::invalid_argument("Expected objects array of up to 100000 entries");
+    std::vector<Object> objects;
+    objects.reserve(records.size());
+    for (const auto& record : records) objects.push_back(Decode(record));
+    return objects;
+}
+
+void ApplyOverrides(Json& record, const Json& edits)
+{
+    CheckKeys(edits, {"name", "position", "enabled", "speed", "properties", "components", "visual"});
+    for (const auto& [field, delta] : edits.items())
+    {
+        CheckKeys(delta, {"base", "value"});
+        auto& inherited = record.at(field);
+        auto normalise = [&](const Json& input)
+        {
+            auto candidate = record;
+            candidate[field] = input;
+            return Encode(Decode(candidate)).at(field);
+        };
+        const auto local = normalise(delta.at("value"));
+        const auto base = normalise(delta.at("base"));
+        if (inherited != base && inherited != local)
+            throw std::invalid_argument(
+                "Prefab conflict at " + record.at("id").get<std::string>() + "." + field + " (base " + base.dump() +
+                ", inherited " + inherited.dump() + ", local " + local.dump() + ")");
+        inherited = local;
+    }
+}
+
+class Composer
+{
+public:
+    explicit Composer(SceneSource& data) : source_(data) {}
+
+    void Expand(Scene& scene, const Json& instances, bool outer)
+    {
+        if (!instances.is_array()) throw std::invalid_argument("Expected an array of instances");
+        std::unordered_set<std::string> ids;
+        for (const auto& instance : instances)
+        {
+            CheckKeys(instance, {"id", "prefab", "parent", "overrides"});
+            auto id = instance.at("id").get<std::string>();
+            if (id.empty() || id.contains('/') || !ids.insert(id).second)
+                throw std::invalid_argument("Invalid or duplicate instance id " + id);
+            const auto& prefab = Resolve(instance.at("prefab").get<std::string>());
+            auto parent = instance.value("parent", std::string{});
+            const Json empty = Json::object();
+            const auto& overrides = instance.contains("overrides") ? instance.at("overrides") : empty;
+            if (!overrides.is_object()) throw std::invalid_argument("Expected an overrides object on " + id);
+            std::size_t used = 0;
+            for (const auto& inherited : prefab.objects)
+            {
+                AccountFor(inherited, 2 * id.size() + parent.size() + 2);
+                auto object = inherited;
+                object.id = id + "/" + object.id;
+                object.parent = object.parent.empty() ? parent : id + "/" + object.parent;
+                if (outer) source_.inherited.emplace(object.id, Encode(object));
+                if (overrides.contains(inherited.id))
+                {
+                    Json record = Encode(object);
+                    ApplyOverrides(record, overrides.at(inherited.id));
+                    object = Decode(record);
+                    ++used;
+                }
+                scene.objects.push_back(std::move(object));
+            }
+            if (used != overrides.size()) throw std::invalid_argument("Unresolved override on instance " + id);
+        }
+    }
+
+    const Scene& Resolve(const std::string& name)
+    {
+        if (auto it = resolved_.find(name); it != resolved_.end()) return it->second;
+        if (name.empty() || !source_.prefabs.contains(name)) throw std::invalid_argument("Missing prefab " + name);
+        if (!visiting_.insert(name).second || visiting_.size() > 32)
+            throw std::invalid_argument("Cyclic or deeply nested prefab " + name);
+
+        const auto& def = source_.prefabs.at(name);
+        CheckKeys(def, {"objects", "instances", "base", "overrides", "removed"});
+        Scene prefab{name, Locals(def)};
+        if (def.contains("base"))
+        {
+            const auto& base = Resolve(def.at("base").get<std::string>());
+            const auto overrides = def.value("overrides", Json::object());
+            if (!overrides.is_object()) throw std::invalid_argument("Invalid variant overrides for " + name);
+            const auto removed = def.value("removed", std::vector<std::string>{});
+            std::unordered_set<std::string> tombstones(removed.begin(), removed.end());
+            std::size_t used = 0;
+            for (const auto& item : base.objects)
+            {
+                if (tombstones.erase(item.id)) continue;
+                AccountFor(item, 0);
+                if (overrides.contains(item.id))
+                {
+                    auto record = Encode(item);
+                    ApplyOverrides(record, overrides.at(item.id));
+                    prefab.objects.push_back(Decode(record));
+                    ++used;
+                }
+                else
+                    prefab.objects.push_back(item);
+            }
+            if (used != overrides.size() || !tombstones.empty())
+                throw std::invalid_argument("Unresolved inherited object in " + name);
+        }
+        else if (def.contains("overrides") || def.contains("removed"))
+            throw std::invalid_argument("Expected a base prefab for " + name);
+        if (def.contains("instances")) Expand(prefab, def.at("instances"), false);
+        Validate(prefab);
+        if (std::ranges::count_if(prefab.objects, [](const Object& object) { return object.parent.empty(); }) != 1)
+            throw std::invalid_argument("Prefab " + name + " must have exactly one root");
+        visiting_.erase(name);
+        return resolved_.emplace(name, std::move(prefab)).first->second;
+    }
+
+private:
+    void AccountFor(const Object& object, std::size_t path_bytes)
+    {
+        expanded_bytes_ += sizeof(Object) + object.name.size() + object.id.size() + object.parent.size() + path_bytes;
+        if (object.visual)
+        {
+            const auto& asset = object.visual->asset.native();
+            const auto separators = std::ranges::count(asset, std::filesystem::path::preferred_separator);
+            expanded_bytes_ += 2 * asset.size() + static_cast<std::size_t>(separators) * sizeof(std::filesystem::path);
+        }
+        for (const auto& [key, component] : object.components) expanded_bytes_ += key.size() + component.data.size();
+        for (const auto& [key, value] : object.properties)
+            expanded_bytes_ += sizeof(decltype(object.properties)::value_type) + key.size();
+        if (++expanded_ > 100000 || expanded_bytes_ > 128 * 1024 * 1024)
+            throw std::invalid_argument("Prefab expansion exceeds scene budget");
+    }
+
+    SceneSource& source_;
+    std::size_t expanded_{};
+    std::size_t expanded_bytes_{};
+    std::unordered_set<std::string> visiting_;
+    std::map<std::string, Scene> resolved_;
+};
+
+Json Document(const Scene& scene)
+{
+    if (!scene.source || scene.source->prefabs.empty()) return SceneJson(scene);
+    Validate(scene);
+    const auto& source = *scene.source;
+    auto instances = source.instances;
+    std::map<std::string, Json*> instances_by_id;
+    for (auto& instance : instances)
+    {
+        instance.erase("overrides");
+        instances_by_id.emplace(instance.at("id").get<std::string>(), &instance);
+    }
+    auto records = Json::array();
+    for (const auto& item : scene.objects)
+    {
+        auto it = source.inherited.find(item.id);
+        auto current = Encode(item);
+        if (it == source.inherited.end())
+        {
+            records.push_back(std::move(current));
+            continue;
+        }
+        const auto split = item.id.find('/');
+        auto& instance = *instances_by_id.at(item.id.substr(0, split));
+        for (const auto& [key, value] : current.items())
+        {
+            const auto& inherited = it->second.at(key);
+            if (value == inherited) continue;
+            instance["overrides"][item.id.substr(split + 1)][key] = {{"base", inherited}, {"value", value}};
+        }
+    }
+    return {
+        {"version", 1},
+        {"name", scene.name},
+        {"objects", std::move(records)},
+        {"prefabs", source.prefabs},
+        {"instances", std::move(instances)}};
+}
+
+Json Parse(const std::string& bytes)
+{
+    std::vector<std::unordered_set<std::string>> keys;
+    return Json::parse(
+        bytes,
+        [&](int depth, Json::parse_event_t event, Json& value)
+        {
+            if (depth > 64) throw std::invalid_argument("Scene JSON nesting exceeds 64 levels");
+            if (event == Json::parse_event_t::object_start) keys.emplace_back();
+            if (event == Json::parse_event_t::object_end) keys.pop_back();
+            if (event == Json::parse_event_t::key && !keys.back().insert(value.get<std::string>()).second)
+                throw std::invalid_argument("Duplicate JSON key " + value.get<std::string>());
+            return true;
+        });
+}
+}  // namespace
+
+Json SceneJson(const Scene& scene)
+{
+    Validate(scene);
+    Json objects = Json::array();
+    for (const auto& item : scene.objects) objects.push_back(Encode(item));
+    return {{"version", 1}, {"name", scene.name}, {"objects", std::move(objects)}};
+}
+
+namespace
+{
+Scene Compose(const Json& json, std::string revision)
+{
+    CheckKeys(json, {"version", "name", "objects", "prefabs", "instances"});
+    if (json.contains("version") && (!json.at("version").is_number_integer() || json.at("version") != 1))
+        throw std::invalid_argument("Unsupported scene version");
+    Scene scene{json.at("name").get<std::string>(), Locals(json)};
+    auto source = std::make_shared<SceneSource>();
+    if (json.contains("prefabs") || json.contains("instances"))
+    {
+        source->prefabs = json.value("prefabs", Json::object());
+        source->instances = json.value("instances", Json::array());
+        if (!source->prefabs.is_object()) throw std::invalid_argument("Expected a prefabs object");
+        Composer composer(*source);
+        for (const auto& [name, definition] : source->prefabs.items()) composer.Resolve(name);
+        composer.Expand(scene, source->instances, true);
+    }
+    if (!revision.empty())
+    {
+        source->initial = scene_file::Revision(SceneJson(scene).dump());
+        source->revision = std::move(revision);
+    }
+    else
+        Validate(scene);
+    scene.source = std::move(source);
+    return scene;
+}
+
+}  // namespace
+Scene SceneFromJson(const Json& json)
+{
+    return Compose(json, {});
+}
+
+Scene LoadScene(const std::filesystem::path& path)
+{
+    const auto bytes = scene_file::Read(path);
+    try
+    {
+        return Compose(Parse(bytes), scene_file::Revision(bytes));
+    }
+    catch (const std::exception& ex)
+    {
+        throw std::invalid_argument(path.string() + ": " + ex.what());
+    }
+}
+
+std::string SaveScene(const std::filesystem::path& path, const Scene& scene, std::string_view expected_revision)
+{
+    auto contents = Document(scene).dump(2) + "\n";
+    auto revision = scene_file::Revision(contents);
+    scene_file::Write(path, contents, expected_revision);
+    return revision;
+}
+
+std::string Revision(const Scene& scene)
+{
+    if (scene.source && scene.source->initial == scene_file::Revision(SceneJson(scene).dump()))
+        return scene.source->revision;
+    return scene_file::Revision(Document(scene).dump(2) + "\n");
+}
+
+Json SceneDocument(const Scene& scene)
+{
+    return Document(scene);
+}
+
+Json ReadJsonFile(const std::filesystem::path& path)
+{
+    return Parse(scene_file::Read(path));
+}
+
+bool IsPrefabObject(const Scene& scene, std::string_view id)
+{
+    return scene.source && scene.source->inherited.contains(std::string(id));
+}
+
+void scene_file::ValidateLinks(const Scene& scene)
+{
+    for (const auto& object : scene.objects)
+    {
+        if (object.visual) ValidateVisual(*object.visual);
+        for (const auto& [type, data] : object.components)
+        {
+            const auto record = Parse(data.data);
+            if (Update(type, record) != record)
+                throw std::invalid_argument("Noncanonical component " + type + " on " + object.id);
+        }
+    }
+    if (!scene.source || scene.source->inherited.empty()) return;
+    std::size_t count = 0;
+    for (const auto& item : scene.objects)
+    {
+        auto it = scene.source->inherited.find(item.id);
+        if (it == scene.source->inherited.end()) continue;
+        if (it->second.at("parent") != item.parent)
+            throw std::invalid_argument("Unpack before reparenting prefab object " + item.id);
+        ++count;
+    }
+    if (count != scene.source->inherited.size()) throw std::invalid_argument("Unpack before removing prefab objects");
+}
+
+namespace
+{
+auto Instance(Json& instances, std::string_view id)
+{
+    auto it = std::ranges::find_if(instances, [id](const auto& instance) { return instance.at("id") == id; });
+    if (it == instances.end()) throw std::invalid_argument("Missing instance " + std::string(id));
+    return it;
+}
+
+void Promote(Json& prefab, std::string_view relative, const Json& edits)
+{
+    auto& objects = prefab.at("objects");
+    auto target = std::ranges::find_if(objects, [relative](const Json& item) { return item.at("id") == relative; });
+    if (target != objects.end())
+    {
+        for (const auto& [key, delta] : edits.items()) (*target)[key] = delta.at("value");
+        return;
+    }
+    const auto split = relative.find('/');
+    auto& instances = prefab["instances"];
+    if (instances.is_null()) instances = Json::array();
+    const auto nested = std::ranges::find_if(
+        instances,
+        [&](const Json& instance)
+        { return split != std::string_view::npos && instance.at("id") == relative.substr(0, split); });
+    auto& overrides = nested == instances.end() ? prefab["overrides"][std::string(relative)]
+                                                : (*nested)["overrides"][std::string(relative.substr(split + 1))];
+    for (const auto& [key, delta] : edits.items())
+    {
+        if (!overrides.contains(key))
+            overrides[key] = delta;
+        else
+            overrides[key]["value"] = delta.at("value");
+    }
+}
+}  // namespace
+
+void ApplyOverrides(Scene& scene, std::string_view id)
+{
+    if (!IsPrefabObject(scene, id)) throw std::invalid_argument("Expected a prefab object");
+    auto doc = Document(scene);
+    const auto split = id.find('/');
+    auto& instance = *Instance(doc.at("instances"), id.substr(0, split));
+    const auto relative = std::string(id.substr(split + 1));
+    if (!instance.contains("overrides") || !instance.at("overrides").contains(relative)) return;
+    auto& overrides = instance.at("overrides");
+    auto& prefab = doc.at("prefabs").at(instance.at("prefab").get<std::string>());
+    Promote(prefab, relative, overrides.at(relative));
+    overrides.erase(relative);
+    scene = SceneFromJson(doc);
+}
+
+void RevertOverrides(Scene& scene, std::string_view id)
+{
+    if (!IsPrefabObject(scene, id)) throw std::invalid_argument("Expected a prefab object");
+    auto it = std::ranges::find(scene.objects, id, &Object::id);
+    if (it == scene.objects.end()) throw std::invalid_argument("Missing object " + std::string(id));
+    *it = Decode(scene.source->inherited.at(it->id));
+}
+
+void Unpack(Scene& scene, std::string_view id)
+{
+    if (!IsPrefabObject(scene, id)) throw std::invalid_argument("Expected a prefab object");
+    auto doc = Document(scene);
+    const auto instance = id.substr(0, id.find('/'));
+    auto& instances = doc.at("instances");
+    instances.erase(Instance(instances, instance));
+    const auto prefix = std::string(instance) + "/";
+    for (const auto& item : scene.objects)
+        if (IsPrefabObject(scene, item.id) && item.id.starts_with(prefix)) doc.at("objects").push_back(Encode(item));
+    scene = SceneFromJson(doc);
+}
+
+void schema_detail::Register(Binding binding)
+{
+    auto& registry = RegistryStorage();
+    if (registry.frozen) throw std::logic_error("Register component schemas before querying types");
+    auto key = binding.description.at("name").get<std::string>();
+    if (!registry.types.emplace(key, std::move(binding)).second)
+        throw std::invalid_argument("Duplicate component " + key);
+}
+
+void AttachComponent(Object& object, std::string_view type)
+{
+    auto it = Types().find(type);
+    if (it == Types().end()) throw std::invalid_argument("Unknown component " + std::string(type));
+    if (!object.components.emplace(std::string(type), SerializedComponent{it->second.defaults.dump()}).second)
+        throw std::invalid_argument("Already attached " + std::string(type));
+}
+
+void DetachComponent(Object& object, std::string_view type)
+{
+    if (!object.components.erase(std::string(type))) throw std::invalid_argument("No component " + std::string(type));
+}
+
+Json ObjectSchema()
+{
+    auto result = ObjectDescriptor().Describe();
+    auto& fields = result.at("fields");
+    fields.at("position")["space"] = "local";
+    fields["visual"] = {{"type", "visual"}, {"editable", true}, {"kinds", {"sprite", "mesh"}}, {"default", nullptr}};
+    fields.at("parent")["type"] = "object_id";
+    fields.at("parent")["operation"] = "reparent";
+    fields.at("properties")["path"] = "properties.NAME";
+    result["components"] = Json::object();
+    for (const auto& [key, binding] : Types()) result["components"][key] = binding.description;
+    return result;
+}
+
+Json ComponentFields(const Object& object)
+{
+    auto fields = Json::object();
+    for (const auto& [type, component] : object.components) fields[type] = Json::parse(component.data).at("fields");
+    return fields;
+}
+
+void SetObjectField(Object& object, std::string_view key, const Json& value)
+{
+    if (key == "visual")
+    {
+        if (value.is_null())
+            object.visual.reset();
+        else
+            object.visual = DecodeVisual(value);
+    }
+    else if (key.starts_with("visual."))
+    {
+        if (!object.visual) throw std::invalid_argument("Expected a visual component");
+        auto visual = EncodeVisual(*object.visual);
+        visual.at(std::string(key.substr(7))) = value;
+        object.visual = DecodeVisual(visual);
+    }
+    else if (key.starts_with("properties."))
+    {
+        auto it = object.properties.find(std::string(key.substr(11)));
+        if (it == object.properties.end()) throw std::invalid_argument("Unknown property " + std::string(key));
+        it->second = schema_detail::Read<float>(value);
+    }
+    else if (key.starts_with("components."))
+    {
+        key.remove_prefix(11);
+        auto dot = key.find('.');
+        auto type = std::string(key.substr(0, dot));
+        auto it = object.components.find(type);
+        if (dot == std::string_view::npos || it == object.components.end())
+            throw std::invalid_argument("Expected an attached component field");
+        auto& data = it->second.data;
+        data = Update(type, Json::parse(data), Json{{std::string(key.substr(dot + 1)), value}}).dump();
+    }
+    else
+        ObjectDescriptor().Edit(object, Json{{std::string(key), value}});
+}
+}  // namespace keke

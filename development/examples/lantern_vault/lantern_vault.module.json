@@ -1,0 +1,15 @@
+{
+    "ModuleType": "Library",
+    "Dependencies": {
+        "Public": [
+            "keke_game",
+            "keke_world"
+        ],
+        "Private": [
+            "keke_spatial_3d"
+        ]
+    },
+    "CopyDirectoriesAfterBuild": [
+        "content"
+    ]
+}

@@ -1,0 +1,5 @@
+{
+  "ticks": 250,
+  "inputs": [{"tick":1,"keys":["W"]}],
+  "expect": {"outcome":"running","score":0}
+}

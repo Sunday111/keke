@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.29)
+include(set_compiler_options)
+set(module_source_files
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/obj.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/keke_import/obj.hpp)
+add_library(keke_import STATIC ${module_source_files})
+set_generic_compiler_options(keke_import PRIVATE)
+target_link_libraries(keke_import PUBLIC edt)
+target_include_directories(keke_import PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/code/public)
+target_include_directories(keke_import PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/code/private)

@@ -1,0 +1,11 @@
+{
+    "ModuleType": "Library",
+    "Dependencies": {
+        "Public": [],
+        "Private": [
+            "keke_scene",
+            "clip",
+            "keke_assets"
+        ]
+    }
+}

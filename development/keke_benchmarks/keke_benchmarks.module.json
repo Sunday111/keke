@@ -1,0 +1,11 @@
+{
+    "ModuleType": "Executable",
+    "Dependencies": {
+        "Public": [],
+        "Private": [
+            "keke_world",
+            "keke_scene",
+            "clip"
+        ]
+    }
+}

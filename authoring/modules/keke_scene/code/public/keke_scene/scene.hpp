@@ -1,0 +1,31 @@
+#pragma once
+
+#include <keke_game/game.hpp>
+#include <nlohmann/json_fwd.hpp>
+#include <stdexcept>
+#include <string_view>
+
+namespace keke
+{
+struct StaleRevision final : std::runtime_error
+{
+    using std::runtime_error::runtime_error;
+};
+
+Scene LoadScene(const std::filesystem::path& path);
+std::string SaveScene(const std::filesystem::path& path, const Scene& scene, std::string_view expected_revision = {});
+void Validate(const Scene& scene);
+std::string Revision(const Scene& scene);
+
+nlohmann::json SceneJson(const Scene& scene);
+Scene SceneFromJson(const nlohmann::json& json);
+V3 WorldPosition(const Scene& scene, const Object& object);
+bool Active(const Scene& scene, const Object& object);
+void Reparent(Scene& scene, std::string_view object_id, std::string_view new_parent, bool keep_world = true);
+nlohmann::json SceneDocument(const Scene& scene);
+nlohmann::json ReadJsonFile(const std::filesystem::path& path);
+bool IsPrefabObject(const Scene& scene, std::string_view id);
+void RevertOverrides(Scene& scene, std::string_view id);
+void ApplyOverrides(Scene& scene, std::string_view id);
+void Unpack(Scene& scene, std::string_view id);
+}  // namespace keke

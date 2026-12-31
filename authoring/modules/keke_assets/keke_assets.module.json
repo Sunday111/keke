@@ -1,0 +1,11 @@
+{
+    "ModuleType": "Library",
+    "Dependencies": {
+        "Public": [],
+        "Private": [
+            "keke_import",
+            "nlohmann_json",
+            "klvk_image"
+        ]
+    }
+}

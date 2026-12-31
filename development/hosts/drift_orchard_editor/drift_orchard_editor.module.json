@@ -1,0 +1,11 @@
+{
+    "ModuleType": "Executable",
+    "Dependencies": {
+        "Public": [],
+        "Private": [
+            "keke_editor",
+            "keke_desktop",
+            "drift_orchard"
+        ]
+    }
+}

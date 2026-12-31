@@ -1,0 +1,111 @@
+#include <keke_scene/schema.hpp>
+
+#include "commands.hpp"
+
+namespace keke::cli
+{
+namespace
+{
+void ApplyOperation(Scene& scene, const Json& op)
+{
+    const auto kind = op.at("op").get<std::string>();
+    const auto id = op.at("object").get<std::string>();
+    auto object = std::ranges::find(scene.objects, id, &Object::id);
+    if (kind == "instantiate")
+    {
+        CheckKeys(op, {"op", "object", "prefab", "parent"});
+        if (object != scene.objects.end()) throw std::invalid_argument("Object ID already in use " + id);
+        auto document = SceneDocument(scene);
+        document["instances"].push_back(
+            {{"id", id}, {"prefab", op.at("prefab")}, {"parent", op.value("parent", std::string{})}});
+        scene = SceneFromJson(document);
+        return;
+    }
+    if (kind == "create")
+    {
+        CheckKeys(op, {"op", "object", "name", "parent"});
+        if (object != scene.objects.end() || id.contains('/'))
+            throw std::invalid_argument("Duplicate or reserved object ID " + id);
+        Object added;
+        added.id = id;
+        added.name = op.at("name").get<std::string>();
+        added.parent = op.value("parent", std::string{});
+        scene.objects.push_back(std::move(added));
+        return;
+    }
+    if (object == scene.objects.end()) throw std::invalid_argument("Unknown object " + id);
+    if (kind == "revert" || kind == "apply_override" || kind == "unpack")
+    {
+        CheckKeys(op, {"op", "object"});
+        if (kind == "revert")
+            RevertOverrides(scene, id);
+        else if (kind == "apply_override")
+            ApplyOverrides(scene, id);
+        else
+            Unpack(scene, id);
+    }
+    else if (kind == "delete")
+    {
+        CheckKeys(op, {"op", "object"});
+        if (std::ranges::find(scene.objects, id, &Object::parent) != scene.objects.end())
+            throw std::invalid_argument("Move or delete children of " + id + " first");
+        scene.objects.erase(object);
+    }
+    else if (kind == "reparent")
+    {
+        CheckKeys(op, {"op", "object", "parent", "keep_world"});
+        Reparent(scene, id, op.at("parent").get<std::string>(), op.value("keep_world", true));
+    }
+    else if (kind == "add_component" || kind == "remove_component")
+    {
+        CheckKeys(op, {"op", "object", "type"});
+        const auto type = op.at("type").get<std::string>();
+        if (kind == "add_component")
+            AttachComponent(*object, type);
+        else
+            DetachComponent(*object, type);
+    }
+    else if (kind == "set_field")
+    {
+        CheckKeys(op, {"op", "object", "field", "value"});
+        const auto field = op.at("field").get<std::string>();
+        try
+        {
+            SetObjectField(*object, field, op.at("value"));
+        }
+        catch (const std::exception& error)
+        {
+            throw std::invalid_argument(id + "." + field + " - " + error.what());
+        }
+    }
+    else
+        throw std::invalid_argument("Unknown edit operation " + kind);
+}
+}  // namespace
+
+Json Edit(Scene& scene, const Json& request)
+{
+    CheckKeys(request, {"version", "scene", "operations"});
+    const auto& version = request.at("version");
+    if (!version.is_number_integer() || version != 1) throw std::invalid_argument("Expected edit version 1");
+    if (request.contains("scene") && request.at("scene") != scene.name)
+        throw std::invalid_argument("Wrong scene for edit");
+    const auto& operations = request.at("operations");
+    if (!operations.is_array() || operations.empty())
+        throw std::invalid_argument("Expected a nonempty array of operations");
+    const auto before = SceneDocument(scene);
+    for (std::size_t i = 0; i < operations.size(); ++i)
+    {
+        try
+        {
+            ApplyOperation(scene, operations[i]);
+        }
+        catch (const std::exception& error)
+        {
+            throw std::invalid_argument("operations[" + std::to_string(i) + "] - " + error.what());
+        }
+    }
+    Validate(scene);
+    return Json::diff(before, SceneDocument(scene));
+}
+}  // namespace keke::cli

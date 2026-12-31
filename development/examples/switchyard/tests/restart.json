@@ -1,0 +1,7 @@
+{
+  "ticks":961,
+  "seed":7,
+  "inputs":[{"tick":721,"keys":["R"]},{"tick":722,"keys":["One"]},{"tick":723,"keys":[]}],
+  "checks":[{"tick":720,"outcome":"lost"},{"tick":721,"outcome":"running","score":0}],
+  "expect":{"outcome":"running","score":1}
+}

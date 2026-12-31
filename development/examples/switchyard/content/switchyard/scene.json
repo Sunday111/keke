@@ -1,0 +1,23 @@
+{
+  "version":1,
+  "name":"Switchyard / Copper Basin",
+  "objects":[
+    {"id":"yard","name":"Dispatch","speed":2.5},
+    {"id":"entry","name":"Arrival","parent":"yard","position":[0,-5,0]},
+    {"id":"clay","name":"Clay works","parent":"yard","position":[-3.9,3.7,0]},
+    {"id":"pine","name":"Pine mill","parent":"yard","position":[-0.9,3.7,0]},
+    {"id":"salt","name":"Salt shed","parent":"yard","position":[0.9,3.7,0]},
+    {"id":"gold","name":"Gold mine","parent":"yard","position":[3.9,3.7,0]}
+  ],
+  "prefabs":{
+    "turnout":{"objects":[
+      {"id":"switch","name":"Turnout","properties":{"reversed":0,"right":0}},
+      {"id":"signal","name":"Signal head","parent":"switch","position":[0.75,0,0.375]}
+    ]}
+  },
+  "instances":[
+    {"id":"fork","prefab":"turnout","parent":"yard","overrides":{"switch":{"position":{"base":[0,0,0],"value":[0,-1.5,0]}}}},
+    {"id":"west","prefab":"turnout","parent":"yard","overrides":{"switch":{"position":{"base":[0,0,0],"value":[-2.4,1.7,0]}},"signal":{"position":{"base":[0.75,0,0.375],"value":[-0.75,0,0.375]}}}},
+    {"id":"east","prefab":"turnout","parent":"yard","overrides":{"switch":{"position":{"base":[0,0,0],"value":[2.4,1.7,0]}}}}
+  ]
+}

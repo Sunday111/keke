@@ -1,0 +1,13 @@
+{
+    "modules_dir": "runtime/modules",
+    "dependencies": {
+        "packages": [
+            {
+                "link": "https://github.com/Sunday111/edt main",
+                "packages": [
+                    "edt"
+                ]
+            }
+        ]
+    }
+}
