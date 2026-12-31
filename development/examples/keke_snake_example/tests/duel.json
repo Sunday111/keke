@@ -1,0 +1,14 @@
+{
+    "version": 1,
+    "seed": 7,
+    "ticks": 41,
+    "inputs": [
+        {"tick": 1, "taps": ["M"]},
+        {"tick": 2, "taps": ["Space"]}
+    ],
+    "checks": [
+        {"tick": 1, "outcome": "running", "score": 0, "message": "Duel 29X15"},
+        {"tick": 40, "outcome": "running", "score": 0},
+        {"tick": 41, "outcome": "draw", "score": 0, "message": "Draw"}
+    ]
+}

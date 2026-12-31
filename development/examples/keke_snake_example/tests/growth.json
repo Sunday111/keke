@@ -1,0 +1,17 @@
+{
+    "version": 1,
+    "seed": 7,
+    "ticks": 160,
+    "inputs": [
+        {"tick": 1, "taps": ["Space"]},
+        {"tick": 2, "taps": ["A"]},
+        {"tick": 5, "taps": ["Two"]},
+        {"tick": 9, "taps": ["Three"]}
+    ],
+    "checks": [
+        {"tick": 0, "outcome": "running", "score": 0, "message": "Solo 29X15"},
+        {"tick": 39, "outcome": "running", "score": 0},
+        {"tick": 40, "outcome": "running", "score": 1},
+        {"tick": 160, "outcome": "lost", "score": 2, "message": "Wall hit"}
+    ]
+}

@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PLAYER = ROOT / "build/bin/drift_orchard_player"
+PLAYER = ROOT / "build/bin/keke_drift_orchard_example_player"
 
 
 def probe(*options, accepted=True, **environment):

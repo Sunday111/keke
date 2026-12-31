@@ -81,7 +81,8 @@ int main(int argc, char** argv)
         const auto count = clip::ParseNumber<std::size_t>(args.Get("--cycles").value_or("100"), "--cycles", 1, 100000);
         const auto path = args.Get("--project");
         Run(path ? std::filesystem::path(*path)
-                 : std::filesystem::read_symlink("/proc/self/exe").parent_path() / "content/drift_orchard/scene.json",
+                 : std::filesystem::read_symlink("/proc/self/exe").parent_path() /
+                       "content/keke_drift_orchard_example/scene.json",
             count);
     }
     catch (const std::exception& error)

@@ -5,6 +5,8 @@
 #include <keke_app/host.hpp>
 #include <keke_scene/scene.hpp>
 #include <keke_scene/visuals.hpp>
+#include <klvk/events/event_listener.hpp>
+#include <klvk/events/window_events.hpp>
 #include <klvk/platform/os/os.hpp>
 #include <klvk/run_config.hpp>
 #include <klvk/window.hpp>
@@ -47,7 +49,6 @@ int Application::Launch(int argc, char** argv, std::string_view slug)
                 asset_root_ = std::filesystem::absolute(*root);
             }
             if (auto value = cli.Get("--seed")) seed_ = clip::ParseNumber<std::uint64_t>(*value, "--seed");
-            if (args.config) step_ns_ = args.config->clock.fixed_step_ns;
             if (auto id = cli.Get("--selection")) initial_selection_ = *id;
             if (!scene_.is_absolute()) scene_ = klvk::os::GetExecutableDir() / "content" / scene_;
             scene_ = ResolveScene(scene_);
@@ -70,6 +71,13 @@ void Application::Initialize()
     klvk::Application::Initialize();
     SetClearColor({.028f, .045f, .072f, 1.f});
     SetTargetFramerate(60);
+    focus_ = GetEventManager().AddEventListener(
+        klvk::events::EventListener<klvk::events::OnFocusLost>::PtrFromFunctions(
+            [this](const auto&)
+            {
+                ticks_.LoseFocus();
+                cursor_ready_ = false;
+            }));
     renderer_ = std::make_unique<Renderer>(*this);
     Open(scene_);
 }
@@ -82,9 +90,8 @@ void Application::Open(const std::filesystem::path& path)
 }
 void Application::ResetInput()
 {
-    input_ = {};
+    ticks_.Suspend();
     cursor_ready_ = false;
-    debt_ = 0;
 }
 void Application::Start(const Scene& scene)
 {
@@ -97,18 +104,20 @@ void Application::Start(const Scene& scene)
         if (item.visual && Active(scene, item))
             (item.visual->kind == VisualKind::Mesh ? mesh_owners_ : sprite_owners_).push_back(item.id);
     game_ = CreateGame(scene, seed_);
-    ResetInput();
+    ticks_ = {};
+    cursor_ready_ = false;
 }
 void Application::Advance(V2 origin, V2 extent)
 {
-    if (extent.x() <= 0 || extent.y() <= 0) return;
+    if (extent.x() <= 0 || extent.y() <= 0) return ResetInput();
+    auto& input = ticks_.Pending();
     const auto& ui = GetUi();
     const V2 local = ui.MousePosition() - origin;
     const bool inside = !ui.OverlayCapturesMouse() && !ui.IsActive() && kiki::Rect{{}, extent}.Contains(local);
     const bool keyboard = !ui.WantsKeyboard();
     auto cursor = V2{local.x() * 1280 / extent.x(), local.y() * 720 / extent.y()};
-    if (cursor_ready_ && inside) input_.delta += cursor - input_.cursor;
-    if (inside) input_.cursor = cursor;
+    if (cursor_ready_ && inside) input.delta += cursor - input.cursor;
+    if (inside) input.cursor = cursor;
     cursor_ready_ = inside;
     using K = kiki::Key;
     constexpr std::array keys{
@@ -126,30 +135,25 @@ void Application::Advance(V2 origin, V2 extent)
         K::Num1,
         K::Num2,
         K::Num3,
-        K::Num4};
+        K::Num4,
+        K::M,
+        K::G};
     static_assert(keys.size() == static_cast<size_t>(Key::Mouse));
+    auto route = [&](Key key, bool pressed, bool down)
+    {
+        if (pressed)
+        {
+            input.Set(key, false);
+            input.Set(key, true);
+        }
+        if (!down) input.Set(key, false);
+    };
     for (size_t i = 0; i < keys.size(); ++i)
-    {
-        const bool pressed = keyboard && ui.KeyPressed(keys[i]);
-        input_.pressed[i] |= pressed;
-        input_.held[i] = keyboard && ui.KeyDown(keys[i]) && (pressed || input_.held[i]);
-    }
-    constexpr auto mouse = static_cast<size_t>(Key::Mouse);
-    const bool clicked = inside && ui.MouseClicked(kiki::ButtonId::Left);
-    input_.pressed[mouse] |= clicked;
-    input_.held[mouse] = inside && ui.MouseDown(kiki::ButtonId::Left) && (clicked || input_.held[mouse]);
-    const auto elapsed = step_ns_.value_or(
-        static_cast<std::uint64_t>(std::clamp(static_cast<double>(GetLastFrameDurationSeconds()), 0., .25) * 1e9));
-    constexpr std::uint64_t second = 1000000000;
-    debt_ += std::min(elapsed, second) * 60;
-    const int steps = std::min(5, static_cast<int>(debt_ / second));
-    debt_ %= second;
-    for (int i = 0; i < steps; ++i)
-    {
-        game_->Tick(input_);
-        input_.pressed.fill(false);
-        input_.delta = {};
-    }
+        route(static_cast<Key>(i), keyboard && ui.KeyPressed(keys[i]), keyboard && ui.KeyDown(keys[i]));
+    route(Key::Mouse, inside && ui.MouseClicked(kiki::ButtonId::Left), inside && ui.MouseDown(kiki::ButtonId::Left));
+    ticks_.Advance(
+        std::chrono::nanoseconds{GetLastFrameDurationNanoseconds()},
+        [this](const Input& sample) { game_->Tick(sample); });
 }
 void Application::Extract(const Game& game)
 {

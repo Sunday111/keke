@@ -1,0 +1,12 @@
+{
+    "version": 1,
+    "seed": 7,
+    "ticks": 64,
+    "inputs": [
+        {"tick": 1, "taps": ["M", "Space", "Up"]}
+    ],
+    "checks": [
+        {"tick": 40, "outcome": "running", "score": 1},
+        {"tick": 64, "outcome": "won", "score": 1, "message": "P1 wins"}
+    ]
+}

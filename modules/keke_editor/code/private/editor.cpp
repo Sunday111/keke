@@ -137,8 +137,8 @@ struct Editor::State
                 it.disable_recursion_pending();
                 continue;
             }
-            if (it->path().filename() != "rendering.json" && !it->is_symlink(ec) && it->is_regular_file(ec) &&
-                !it->path().string().ends_with(".meta.json"))
+            if (it->path().filename() != "rendering.json" && it->path().filename() != "editor.style.json" &&
+                !it->is_symlink(ec) && it->is_regular_file(ec) && !it->path().string().ends_with(".meta.json"))
                 files.push_back(it->path().lexically_relative(root));
         }
         std::ranges::sort(files);
@@ -731,7 +731,13 @@ struct Editor::State
         }
     }
 
-    void DrawPanel(Ui& ui, std::string_view name, bool playing, const Status& status, const Frame* frame)
+    void DrawPanel(
+        Ui& ui,
+        std::string_view name,
+        bool playing,
+        const Status& status,
+        const Frame* frame,
+        std::uint64_t skipped_ticks)
     {
         if (name == "Hierarchy")
             Hierarchy(ui, playing);
@@ -754,6 +760,7 @@ struct Editor::State
                     rows.size(),
                     frame ? frame->sprites.size() : 0,
                     frame ? frame->boxes.size() : 0));
+            if (playing) ui.Text(std::format("Dropped simulation ticks: {}", skipped_ticks));
         }
         else if (auto it = extensions.find(name); it != extensions.end())
         {
@@ -1158,7 +1165,7 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
     auto view = state.workspace.Draw(
         ui,
         body,
-        [&](std::string_view panel) { state.DrawPanel(ui, panel, playing, status, frame); });
+        [&](std::string_view panel) { state.DrawPanel(ui, panel, playing, status, frame, dropped_ticks); });
     if (state.workspace.TakeLayoutChange())
     {
         std::error_code ec;

@@ -1,0 +1,10 @@
+{
+    "ModuleType": "Executable",
+    "Dependencies": {
+        "Public": [],
+        "Private": [
+            "keke_app",
+            "keke_emberwing_example"
+        ]
+    }
+}

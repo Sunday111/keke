@@ -7,6 +7,7 @@
 #include <keke_editor/editor.hpp>
 #include <keke_scene/scene.hpp>
 #include <keke_scene/visuals.hpp>
+#include <klvk/kiki/style.hpp>
 #include <klvk/platform/os/os.hpp>
 #include <klvk/window.hpp>
 #include <map>
@@ -72,7 +73,7 @@ private:
             editor_->RegisterPanel(
                 "Diagnostics",
                 [this](kiki::Context&, const Scene&, std::string_view) { DrawDiagnostics(); });
-        SelectRenderingPanel();
+        SelectProjectSettings();
         editor_->RegisterPanel(
             "Project Settings",
             [this](kiki::Context& ui, const Scene&, std::string_view selected)
@@ -88,11 +89,22 @@ private:
         if (configure_) configure_(*editor_);
         GetWindow().SetTitle(("Keke  /  " + editor_->draft.name).c_str());
     }
-    void SelectRenderingPanel()
+    void SelectProjectSettings()
     {
         // Startup resolves rendering.json beside the scene. Keep each directory's
         // draft separate so opening another scene never applies or loses edits.
         const auto root = editor_->ScenePath().parent_path();
+        style_error_.clear();
+        const auto style = root / "editor.style.json";
+        try
+        {
+            GetUi().SetStyleOverride(fs::exists(style) ? klvk::KikiStyleSchema{}.Load(style) : kiki::Style{});
+        }
+        catch (const std::exception& e)
+        {
+            GetUi().SetStyleOverride({});
+            style_error_ = "editor.style.json: " + std::string(e.what());
+        }
         rendering_ = &rendering_panels_.try_emplace(root, root).first->second;
     }
 
@@ -166,7 +178,7 @@ private:
             editor.external_player = false;
             error_ = e.what();
         }
-        Status status{Outcome::Running, 0, error_};
+        Status status{Outcome::Running, 0, error_.empty() ? style_error_ : error_};
         if (game_)
         {
             try
@@ -179,6 +191,7 @@ private:
                 status.message = e.what();
             }
         }
+        editor.dropped_ticks = DroppedTicks();
         auto action =
             editor.Draw(GetUi(), size, bool(game_), paused_, status, game_ ? &frame_ : (preview_ ? &frame_ : nullptr));
         try
@@ -186,7 +199,7 @@ private:
             if (asset_version_ != editor.AssetVersion())
             {
                 asset_version_ = editor.AssetVersion();
-                SelectRenderingPanel();
+                SelectProjectSettings();
                 InvalidateScene();
                 preview_version_.reset();
             }
@@ -281,6 +294,7 @@ private:
     std::optional<std::uint64_t> preview_version_;
     std::unique_ptr<Game> preview_;
     std::string error_;
+    std::string style_error_;
     bool paused_ = false, close_ = false;
     mutable bool request_close_ = false;
 };

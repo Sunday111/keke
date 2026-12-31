@@ -3,7 +3,7 @@
 Build and package a trusted game from the YAE project root. Save changes in the editor first. The packaging command reads the staged files, checks them against the YAE sources and validates the entry scene with the matching game CLI.
 
 ```sh
-game=drift_orchard
+game=keke_drift_orchard_example
 yae build "${game}_cli"
 yae build "${game}_player"
 work=$(mktemp -d)
@@ -12,7 +12,7 @@ python3 tools/package.py --verify "$work/game"
 "$work/game/$game"
 ```
 
-Use `lantern_vault` or `switchyard` for the other examples. Pass `--build DIR` to select a different YAE build directory. Choose a new output path each time. Assembly and a clean-environment `--help` launch run in a temporary sibling directory before publication. Build hosts require Python 3.11 or later, CMake, GNU readelf and the configured YAE dependencies.
+Choose any [example target prefix](../README.md#start-with-drift-orchard) for `game`. Pass `--build DIR` to select a different YAE build directory. Choose a new output path each time. Assembly and a clean-environment `--help` launch run in a temporary sibling directory before publication. Build hosts require Python 3.11 or later, CMake, GNU readelf and the configured YAE dependencies.
 
 ## Distribution
 

@@ -41,10 +41,18 @@ execute_process(
             --write-plan
             --manifest-root "${YAE_STAGING_ROOT}"
             --active-manifests "${YAE_STAGING_PLAN}"
-            --plan-entry "manifest\tcontent/drift_orchard_copy_files.manifest"
-            --plan-entry "source\t${CMAKE_CURRENT_SOURCE_DIR}/development/examples/drift_orchard/content"
+            --plan-entry "manifest\tcontent/keke_drift_orchard_example_copy_files.manifest"
+            --plan-entry "source\t${CMAKE_CURRENT_SOURCE_DIR}/development/examples/keke_drift_orchard_example/content"
+            --plan-entry "manifest\tcontent/keke_emberwing_example_copy_files.manifest"
+            --plan-entry "source\t${CMAKE_CURRENT_SOURCE_DIR}/development/examples/keke_emberwing_example/content"
             --plan-entry "manifest\tcontent/keke_klvk_copy_files.manifest"
             --plan-entry "source\t${CMAKE_CURRENT_SOURCE_DIR}/modules/keke_klvk/content"
+            --plan-entry "manifest\tcontent/keke_lantern_vault_example_copy_files.manifest"
+            --plan-entry "source\t${CMAKE_CURRENT_SOURCE_DIR}/development/examples/keke_lantern_vault_example/content"
+            --plan-entry "manifest\tcontent/keke_snake_example_copy_files.manifest"
+            --plan-entry "source\t${CMAKE_CURRENT_SOURCE_DIR}/development/examples/keke_snake_example/content"
+            --plan-entry "manifest\tcontent/keke_switchyard_example_copy_files.manifest"
+            --plan-entry "source\t${CMAKE_CURRENT_SOURCE_DIR}/development/examples/keke_switchyard_example/content"
             --plan-entry "manifest\tcontent/klvk_compute_shader_example_copy_files.manifest"
             --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/compute_shader/content"
             --plan-entry "manifest\tcontent/klvk_copy_files.manifest"
@@ -77,10 +85,6 @@ execute_process(
             --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/textured_quad/content"
             --plan-entry "manifest\tcontent/klvk_two_textures_example_copy_files.manifest"
             --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/two_textures/content"
-            --plan-entry "manifest\tcontent/lantern_vault_copy_files.manifest"
-            --plan-entry "source\t${CMAKE_CURRENT_SOURCE_DIR}/development/examples/lantern_vault/content"
-            --plan-entry "manifest\tcontent/switchyard_copy_files.manifest"
-            --plan-entry "source\t${CMAKE_CURRENT_SOURCE_DIR}/development/examples/switchyard/content"
     RESULT_VARIABLE YAE_STAGING_PLAN_RESULT
     ERROR_VARIABLE YAE_STAGING_PLAN_ERROR)
 if(NOT YAE_STAGING_PLAN_RESULT EQUAL 0)
@@ -100,33 +104,12 @@ add_custom_target(yae_reconcile_staging ALL
 set(YAE_edt_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/edt/main/modules/edt)
 add_subdirectory(${YAE_edt_SOURCES} yae_modules/Sunday111/edt/main/modules/edt SYSTEM)
 
-set(YAE_keke_game_SOURCES modules/keke_game)
-add_subdirectory(${YAE_keke_game_SOURCES} yae_modules/modules/keke_game SYSTEM)
-
-set(YAE_keke_world_SOURCES modules/keke_world)
-add_subdirectory(${YAE_keke_world_SOURCES} yae_modules/modules/keke_world SYSTEM)
-
-set(YAE_keke_spatial_SOURCES modules/keke_spatial)
-add_subdirectory(${YAE_keke_spatial_SOURCES} yae_modules/modules/keke_spatial SYSTEM)
-
-set(YAE_keke_spatial_2d_SOURCES modules/keke_spatial_2d)
-add_subdirectory(${YAE_keke_spatial_2d_SOURCES} yae_modules/modules/keke_spatial_2d SYSTEM)
-
-set(YAE_drift_orchard_SOURCES development/examples/drift_orchard)
-add_subdirectory(${YAE_drift_orchard_SOURCES} yae_modules/development/examples/drift_orchard SYSTEM)
+set(YAE_keke_import_SOURCES modules/keke_import)
+add_subdirectory(${YAE_keke_import_SOURCES} yae_modules/modules/keke_import SYSTEM)
 
 # https://github.com/nlohmann/json develop
 set(YAE_nlohmann_json_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/nlohmann/json/develop)
 add_subdirectory(${YAE_nlohmann_json_SOURCES} yae_modules/nlohmann/json/develop SYSTEM)
-
-set(YAE_keke_scene_SOURCES modules/keke_scene)
-add_subdirectory(${YAE_keke_scene_SOURCES} yae_modules/modules/keke_scene SYSTEM)
-
-set(YAE_clip_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/clip/main/modules/clip)
-add_subdirectory(${YAE_clip_SOURCES} yae_modules/Sunday111/clip/main/modules/clip SYSTEM)
-
-set(YAE_keke_import_SOURCES modules/keke_import)
-add_subdirectory(${YAE_keke_import_SOURCES} yae_modules/modules/keke_import SYSTEM)
 
 # https://github.com/madler/zlib v1.3.2
 set(YAE_zlib_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/madler/zlib/v1.3.2)
@@ -143,11 +126,38 @@ add_subdirectory(${YAE_klvk_image_SOURCES} yae_modules/Sunday111/klvk/main/modul
 set(YAE_keke_assets_SOURCES modules/keke_assets)
 add_subdirectory(${YAE_keke_assets_SOURCES} yae_modules/modules/keke_assets SYSTEM)
 
+set(YAE_keke_assets_tests_SOURCES development/keke_assets_tests)
+add_subdirectory(${YAE_keke_assets_tests_SOURCES} yae_modules/development/keke_assets_tests SYSTEM)
+
+set(YAE_keke_world_SOURCES modules/keke_world)
+add_subdirectory(${YAE_keke_world_SOURCES} yae_modules/modules/keke_world SYSTEM)
+
+set(YAE_keke_game_SOURCES modules/keke_game)
+add_subdirectory(${YAE_keke_game_SOURCES} yae_modules/modules/keke_game SYSTEM)
+
+set(YAE_keke_scene_SOURCES modules/keke_scene)
+add_subdirectory(${YAE_keke_scene_SOURCES} yae_modules/modules/keke_scene SYSTEM)
+
+set(YAE_clip_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/clip/main/modules/clip)
+add_subdirectory(${YAE_clip_SOURCES} yae_modules/Sunday111/clip/main/modules/clip SYSTEM)
+
+set(YAE_keke_benchmarks_SOURCES development/keke_benchmarks)
+add_subdirectory(${YAE_keke_benchmarks_SOURCES} yae_modules/development/keke_benchmarks SYSTEM)
+
+set(YAE_keke_spatial_SOURCES modules/keke_spatial)
+add_subdirectory(${YAE_keke_spatial_SOURCES} yae_modules/modules/keke_spatial SYSTEM)
+
+set(YAE_keke_spatial_2d_SOURCES modules/keke_spatial_2d)
+add_subdirectory(${YAE_keke_spatial_2d_SOURCES} yae_modules/modules/keke_spatial_2d SYSTEM)
+
+set(YAE_keke_drift_orchard_example_SOURCES development/examples/keke_drift_orchard_example)
+add_subdirectory(${YAE_keke_drift_orchard_example_SOURCES} yae_modules/development/examples/keke_drift_orchard_example SYSTEM)
+
 set(YAE_keke_cli_SOURCES modules/keke_cli)
 add_subdirectory(${YAE_keke_cli_SOURCES} yae_modules/modules/keke_cli SYSTEM)
 
-set(YAE_drift_orchard_cli_SOURCES development/hosts/drift_orchard_cli)
-add_subdirectory(${YAE_drift_orchard_cli_SOURCES} yae_modules/development/hosts/drift_orchard_cli SYSTEM)
+set(YAE_keke_drift_orchard_example_cli_SOURCES development/hosts/keke_drift_orchard_example_cli)
+add_subdirectory(${YAE_keke_drift_orchard_example_cli_SOURCES} yae_modules/development/hosts/keke_drift_orchard_example_cli SYSTEM)
 
 set(YAE_kiki_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/modules/kiki)
 add_subdirectory(${YAE_kiki_SOURCES} yae_modules/Sunday111/klvk/main/modules/kiki SYSTEM)
@@ -258,23 +268,50 @@ add_subdirectory(${YAE_keke_app_SOURCES} yae_modules/modules/keke_app SYSTEM)
 set(YAE_keke_editor_SOURCES modules/keke_editor)
 add_subdirectory(${YAE_keke_editor_SOURCES} yae_modules/modules/keke_editor SYSTEM)
 
-set(YAE_drift_orchard_editor_SOURCES development/hosts/drift_orchard_editor)
-add_subdirectory(${YAE_drift_orchard_editor_SOURCES} yae_modules/development/hosts/drift_orchard_editor SYSTEM)
+set(YAE_keke_drift_orchard_example_editor_SOURCES development/hosts/keke_drift_orchard_example_editor)
+add_subdirectory(${YAE_keke_drift_orchard_example_editor_SOURCES} yae_modules/development/hosts/keke_drift_orchard_example_editor SYSTEM)
 
-set(YAE_drift_orchard_player_SOURCES development/hosts/drift_orchard_player)
-add_subdirectory(${YAE_drift_orchard_player_SOURCES} yae_modules/development/hosts/drift_orchard_player SYSTEM)
-
-set(YAE_keke_assets_tests_SOURCES development/keke_assets_tests)
-add_subdirectory(${YAE_keke_assets_tests_SOURCES} yae_modules/development/keke_assets_tests SYSTEM)
-
-set(YAE_keke_benchmarks_SOURCES development/keke_benchmarks)
-add_subdirectory(${YAE_keke_benchmarks_SOURCES} yae_modules/development/keke_benchmarks SYSTEM)
+set(YAE_keke_drift_orchard_example_player_SOURCES development/hosts/keke_drift_orchard_example_player)
+add_subdirectory(${YAE_keke_drift_orchard_example_player_SOURCES} yae_modules/development/hosts/keke_drift_orchard_example_player SYSTEM)
 
 set(YAE_keke_editor_tests_SOURCES development/keke_editor_tests)
 add_subdirectory(${YAE_keke_editor_tests_SOURCES} yae_modules/development/keke_editor_tests SYSTEM)
 
+set(YAE_keke_example_support_SOURCES development/keke_example_support)
+add_subdirectory(${YAE_keke_example_support_SOURCES} yae_modules/development/keke_example_support SYSTEM)
+
+set(YAE_keke_emberwing_example_SOURCES development/examples/keke_emberwing_example)
+add_subdirectory(${YAE_keke_emberwing_example_SOURCES} yae_modules/development/examples/keke_emberwing_example SYSTEM)
+
+set(YAE_keke_emberwing_example_cli_SOURCES development/hosts/keke_emberwing_example_cli)
+add_subdirectory(${YAE_keke_emberwing_example_cli_SOURCES} yae_modules/development/hosts/keke_emberwing_example_cli SYSTEM)
+
+set(YAE_keke_emberwing_example_editor_SOURCES development/hosts/keke_emberwing_example_editor)
+add_subdirectory(${YAE_keke_emberwing_example_editor_SOURCES} yae_modules/development/hosts/keke_emberwing_example_editor SYSTEM)
+
+set(YAE_keke_emberwing_example_player_SOURCES development/hosts/keke_emberwing_example_player)
+add_subdirectory(${YAE_keke_emberwing_example_player_SOURCES} yae_modules/development/hosts/keke_emberwing_example_player SYSTEM)
+
 set(YAE_keke_import_tests_SOURCES development/keke_import_tests)
 add_subdirectory(${YAE_keke_import_tests_SOURCES} yae_modules/development/keke_import_tests SYSTEM)
+
+set(YAE_keke_input_tests_SOURCES development/keke_input_tests)
+add_subdirectory(${YAE_keke_input_tests_SOURCES} yae_modules/development/keke_input_tests SYSTEM)
+
+set(YAE_keke_spatial_3d_SOURCES modules/keke_spatial_3d)
+add_subdirectory(${YAE_keke_spatial_3d_SOURCES} yae_modules/modules/keke_spatial_3d SYSTEM)
+
+set(YAE_keke_lantern_vault_example_SOURCES development/examples/keke_lantern_vault_example)
+add_subdirectory(${YAE_keke_lantern_vault_example_SOURCES} yae_modules/development/examples/keke_lantern_vault_example SYSTEM)
+
+set(YAE_keke_lantern_vault_example_cli_SOURCES development/hosts/keke_lantern_vault_example_cli)
+add_subdirectory(${YAE_keke_lantern_vault_example_cli_SOURCES} yae_modules/development/hosts/keke_lantern_vault_example_cli SYSTEM)
+
+set(YAE_keke_lantern_vault_example_editor_SOURCES development/hosts/keke_lantern_vault_example_editor)
+add_subdirectory(${YAE_keke_lantern_vault_example_editor_SOURCES} yae_modules/development/hosts/keke_lantern_vault_example_editor SYSTEM)
+
+set(YAE_keke_lantern_vault_example_player_SOURCES development/hosts/keke_lantern_vault_example_player)
+add_subdirectory(${YAE_keke_lantern_vault_example_player_SOURCES} yae_modules/development/hosts/keke_lantern_vault_example_player SYSTEM)
 
 set(YAE_keke_render_tests_SOURCES development/keke_render_tests)
 add_subdirectory(${YAE_keke_render_tests_SOURCES} yae_modules/development/keke_render_tests SYSTEM)
@@ -282,41 +319,38 @@ add_subdirectory(${YAE_keke_render_tests_SOURCES} yae_modules/development/keke_r
 set(YAE_keke_scene_tests_SOURCES development/keke_scene_tests)
 add_subdirectory(${YAE_keke_scene_tests_SOURCES} yae_modules/development/keke_scene_tests SYSTEM)
 
+set(YAE_keke_snake_example_SOURCES development/examples/keke_snake_example)
+add_subdirectory(${YAE_keke_snake_example_SOURCES} yae_modules/development/examples/keke_snake_example SYSTEM)
+
+set(YAE_keke_snake_example_cli_SOURCES development/hosts/keke_snake_example_cli)
+add_subdirectory(${YAE_keke_snake_example_cli_SOURCES} yae_modules/development/hosts/keke_snake_example_cli SYSTEM)
+
+set(YAE_keke_snake_example_editor_SOURCES development/hosts/keke_snake_example_editor)
+add_subdirectory(${YAE_keke_snake_example_editor_SOURCES} yae_modules/development/hosts/keke_snake_example_editor SYSTEM)
+
+set(YAE_keke_snake_example_player_SOURCES development/hosts/keke_snake_example_player)
+add_subdirectory(${YAE_keke_snake_example_player_SOURCES} yae_modules/development/hosts/keke_snake_example_player SYSTEM)
+
 set(YAE_keke_soak_tests_SOURCES development/keke_soak_tests)
 add_subdirectory(${YAE_keke_soak_tests_SOURCES} yae_modules/development/keke_soak_tests SYSTEM)
-
-set(YAE_keke_spatial_3d_SOURCES modules/keke_spatial_3d)
-add_subdirectory(${YAE_keke_spatial_3d_SOURCES} yae_modules/modules/keke_spatial_3d SYSTEM)
 
 set(YAE_keke_spatial_tests_SOURCES development/keke_spatial_tests)
 add_subdirectory(${YAE_keke_spatial_tests_SOURCES} yae_modules/development/keke_spatial_tests SYSTEM)
 
+set(YAE_keke_switchyard_example_SOURCES development/examples/keke_switchyard_example)
+add_subdirectory(${YAE_keke_switchyard_example_SOURCES} yae_modules/development/examples/keke_switchyard_example SYSTEM)
+
+set(YAE_keke_switchyard_example_cli_SOURCES development/hosts/keke_switchyard_example_cli)
+add_subdirectory(${YAE_keke_switchyard_example_cli_SOURCES} yae_modules/development/hosts/keke_switchyard_example_cli SYSTEM)
+
+set(YAE_keke_switchyard_example_editor_SOURCES development/hosts/keke_switchyard_example_editor)
+add_subdirectory(${YAE_keke_switchyard_example_editor_SOURCES} yae_modules/development/hosts/keke_switchyard_example_editor SYSTEM)
+
+set(YAE_keke_switchyard_example_player_SOURCES development/hosts/keke_switchyard_example_player)
+add_subdirectory(${YAE_keke_switchyard_example_player_SOURCES} yae_modules/development/hosts/keke_switchyard_example_player SYSTEM)
+
 set(YAE_keke_world_tests_SOURCES development/keke_world_tests)
 add_subdirectory(${YAE_keke_world_tests_SOURCES} yae_modules/development/keke_world_tests SYSTEM)
-
-set(YAE_lantern_vault_SOURCES development/examples/lantern_vault)
-add_subdirectory(${YAE_lantern_vault_SOURCES} yae_modules/development/examples/lantern_vault SYSTEM)
-
-set(YAE_lantern_vault_cli_SOURCES development/hosts/lantern_vault_cli)
-add_subdirectory(${YAE_lantern_vault_cli_SOURCES} yae_modules/development/hosts/lantern_vault_cli SYSTEM)
-
-set(YAE_lantern_vault_editor_SOURCES development/hosts/lantern_vault_editor)
-add_subdirectory(${YAE_lantern_vault_editor_SOURCES} yae_modules/development/hosts/lantern_vault_editor SYSTEM)
-
-set(YAE_lantern_vault_player_SOURCES development/hosts/lantern_vault_player)
-add_subdirectory(${YAE_lantern_vault_player_SOURCES} yae_modules/development/hosts/lantern_vault_player SYSTEM)
-
-set(YAE_switchyard_SOURCES development/examples/switchyard)
-add_subdirectory(${YAE_switchyard_SOURCES} yae_modules/development/examples/switchyard SYSTEM)
-
-set(YAE_switchyard_cli_SOURCES development/hosts/switchyard_cli)
-add_subdirectory(${YAE_switchyard_cli_SOURCES} yae_modules/development/hosts/switchyard_cli SYSTEM)
-
-set(YAE_switchyard_editor_SOURCES development/hosts/switchyard_editor)
-add_subdirectory(${YAE_switchyard_editor_SOURCES} yae_modules/development/hosts/switchyard_editor SYSTEM)
-
-set(YAE_switchyard_player_SOURCES development/hosts/switchyard_player)
-add_subdirectory(${YAE_switchyard_player_SOURCES} yae_modules/development/hosts/switchyard_player SYSTEM)
 
 # https://github.com/google/benchmark v1.9.5
 set(YAE_gbench_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/google/benchmark/v1.9.5)
@@ -349,9 +383,6 @@ add_subdirectory(${YAE_yae_example_tests_SOURCES} yae_modules/Sunday111/yae-supp
 
 set(YAE_yae_example_tests_main_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/yae-support/main/modules/examples/yae_example_tests_main)
 add_subdirectory(${YAE_yae_example_tests_main_SOURCES} yae_modules/Sunday111/yae-support/main/modules/examples/yae_example_tests_main SYSTEM)
-
-set(YAE_kiki_benchmark_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/benchmarks/kiki)
-add_subdirectory(${YAE_kiki_benchmark_SOURCES} yae_modules/Sunday111/klvk/main/benchmarks/kiki SYSTEM)
 
 set(YAE_kiki_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/tests/kiki)
 add_subdirectory(${YAE_kiki_test_SOURCES} yae_modules/Sunday111/klvk/main/tests/kiki SYSTEM)
@@ -473,27 +504,6 @@ add_subdirectory(${YAE_AssTests_SOURCES} yae_modules/Sunday111/ass/main/modules/
 if(TARGET yae_reconcile_staging AND TARGET edt)
     add_dependencies(edt yae_reconcile_staging)
 endif()
-if(TARGET yae_reconcile_staging AND TARGET keke_game)
-    add_dependencies(keke_game yae_reconcile_staging)
-endif()
-if(TARGET yae_reconcile_staging AND TARGET keke_world)
-    add_dependencies(keke_world yae_reconcile_staging)
-endif()
-if(TARGET yae_reconcile_staging AND TARGET keke_spatial)
-    add_dependencies(keke_spatial yae_reconcile_staging)
-endif()
-if(TARGET yae_reconcile_staging AND TARGET keke_spatial_2d)
-    add_dependencies(keke_spatial_2d yae_reconcile_staging)
-endif()
-if(TARGET yae_reconcile_staging AND TARGET drift_orchard)
-    add_dependencies(drift_orchard yae_reconcile_staging)
-endif()
-if(TARGET yae_reconcile_staging AND TARGET keke_scene)
-    add_dependencies(keke_scene yae_reconcile_staging)
-endif()
-if(TARGET yae_reconcile_staging AND TARGET clip)
-    add_dependencies(clip yae_reconcile_staging)
-endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_import)
     add_dependencies(keke_import yae_reconcile_staging)
 endif()
@@ -503,11 +513,38 @@ endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_assets)
     add_dependencies(keke_assets yae_reconcile_staging)
 endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_assets_tests)
+    add_dependencies(keke_assets_tests yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_world)
+    add_dependencies(keke_world yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_game)
+    add_dependencies(keke_game yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_scene)
+    add_dependencies(keke_scene yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET clip)
+    add_dependencies(clip yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_benchmarks)
+    add_dependencies(keke_benchmarks yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_spatial)
+    add_dependencies(keke_spatial yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_spatial_2d)
+    add_dependencies(keke_spatial_2d yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_drift_orchard_example)
+    add_dependencies(keke_drift_orchard_example yae_reconcile_staging)
+endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_cli)
     add_dependencies(keke_cli yae_reconcile_staging)
 endif()
-if(TARGET yae_reconcile_staging AND TARGET drift_orchard_cli)
-    add_dependencies(drift_orchard_cli yae_reconcile_staging)
+if(TARGET yae_reconcile_staging AND TARGET keke_drift_orchard_example_cli)
+    add_dependencies(keke_drift_orchard_example_cli yae_reconcile_staging)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET kiki)
     add_dependencies(kiki yae_reconcile_staging)
@@ -533,23 +570,50 @@ endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_editor)
     add_dependencies(keke_editor yae_reconcile_staging)
 endif()
-if(TARGET yae_reconcile_staging AND TARGET drift_orchard_editor)
-    add_dependencies(drift_orchard_editor yae_reconcile_staging)
+if(TARGET yae_reconcile_staging AND TARGET keke_drift_orchard_example_editor)
+    add_dependencies(keke_drift_orchard_example_editor yae_reconcile_staging)
 endif()
-if(TARGET yae_reconcile_staging AND TARGET drift_orchard_player)
-    add_dependencies(drift_orchard_player yae_reconcile_staging)
-endif()
-if(TARGET yae_reconcile_staging AND TARGET keke_assets_tests)
-    add_dependencies(keke_assets_tests yae_reconcile_staging)
-endif()
-if(TARGET yae_reconcile_staging AND TARGET keke_benchmarks)
-    add_dependencies(keke_benchmarks yae_reconcile_staging)
+if(TARGET yae_reconcile_staging AND TARGET keke_drift_orchard_example_player)
+    add_dependencies(keke_drift_orchard_example_player yae_reconcile_staging)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_editor_tests)
     add_dependencies(keke_editor_tests yae_reconcile_staging)
 endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_example_support)
+    add_dependencies(keke_example_support yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_emberwing_example)
+    add_dependencies(keke_emberwing_example yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_emberwing_example_cli)
+    add_dependencies(keke_emberwing_example_cli yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_emberwing_example_editor)
+    add_dependencies(keke_emberwing_example_editor yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_emberwing_example_player)
+    add_dependencies(keke_emberwing_example_player yae_reconcile_staging)
+endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_import_tests)
     add_dependencies(keke_import_tests yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_input_tests)
+    add_dependencies(keke_input_tests yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_spatial_3d)
+    add_dependencies(keke_spatial_3d yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_lantern_vault_example)
+    add_dependencies(keke_lantern_vault_example yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_lantern_vault_example_cli)
+    add_dependencies(keke_lantern_vault_example_cli yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_lantern_vault_example_editor)
+    add_dependencies(keke_lantern_vault_example_editor yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_lantern_vault_example_player)
+    add_dependencies(keke_lantern_vault_example_player yae_reconcile_staging)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_render_tests)
     add_dependencies(keke_render_tests yae_reconcile_staging)
@@ -557,41 +621,38 @@ endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_scene_tests)
     add_dependencies(keke_scene_tests yae_reconcile_staging)
 endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_snake_example)
+    add_dependencies(keke_snake_example yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_snake_example_cli)
+    add_dependencies(keke_snake_example_cli yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_snake_example_editor)
+    add_dependencies(keke_snake_example_editor yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_snake_example_player)
+    add_dependencies(keke_snake_example_player yae_reconcile_staging)
+endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_soak_tests)
     add_dependencies(keke_soak_tests yae_reconcile_staging)
-endif()
-if(TARGET yae_reconcile_staging AND TARGET keke_spatial_3d)
-    add_dependencies(keke_spatial_3d yae_reconcile_staging)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_spatial_tests)
     add_dependencies(keke_spatial_tests yae_reconcile_staging)
 endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_switchyard_example)
+    add_dependencies(keke_switchyard_example yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_switchyard_example_cli)
+    add_dependencies(keke_switchyard_example_cli yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_switchyard_example_editor)
+    add_dependencies(keke_switchyard_example_editor yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_switchyard_example_player)
+    add_dependencies(keke_switchyard_example_player yae_reconcile_staging)
+endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_world_tests)
     add_dependencies(keke_world_tests yae_reconcile_staging)
-endif()
-if(TARGET yae_reconcile_staging AND TARGET lantern_vault)
-    add_dependencies(lantern_vault yae_reconcile_staging)
-endif()
-if(TARGET yae_reconcile_staging AND TARGET lantern_vault_cli)
-    add_dependencies(lantern_vault_cli yae_reconcile_staging)
-endif()
-if(TARGET yae_reconcile_staging AND TARGET lantern_vault_editor)
-    add_dependencies(lantern_vault_editor yae_reconcile_staging)
-endif()
-if(TARGET yae_reconcile_staging AND TARGET lantern_vault_player)
-    add_dependencies(lantern_vault_player yae_reconcile_staging)
-endif()
-if(TARGET yae_reconcile_staging AND TARGET switchyard)
-    add_dependencies(switchyard yae_reconcile_staging)
-endif()
-if(TARGET yae_reconcile_staging AND TARGET switchyard_cli)
-    add_dependencies(switchyard_cli yae_reconcile_staging)
-endif()
-if(TARGET yae_reconcile_staging AND TARGET switchyard_editor)
-    add_dependencies(switchyard_editor yae_reconcile_staging)
-endif()
-if(TARGET yae_reconcile_staging AND TARGET switchyard_player)
-    add_dependencies(switchyard_player yae_reconcile_staging)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET yae_example_benchmark)
     add_dependencies(yae_example_benchmark yae_reconcile_staging)
@@ -613,9 +674,6 @@ if(TARGET yae_reconcile_staging AND TARGET yae_example_tests)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET yae_example_tests_main)
     add_dependencies(yae_example_tests_main yae_reconcile_staging)
-endif()
-if(TARGET yae_reconcile_staging AND TARGET kiki_benchmark)
-    add_dependencies(kiki_benchmark yae_reconcile_staging)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET kiki_test)
     add_dependencies(kiki_test yae_reconcile_staging)
