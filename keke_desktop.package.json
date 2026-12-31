@@ -3,7 +3,7 @@
     "dependencies": {
         "packages": [
             {
-                "link": "https://github.com/Sunday111/klvk feature/kiki-docking",
+                "link": "https://github.com/Sunday111/klvk main",
                 "packages": [
                     "klvk"
                 ]

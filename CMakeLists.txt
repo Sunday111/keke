@@ -46,37 +46,37 @@ execute_process(
             --plan-entry "manifest\tcontent/keke_klvk_copy_files.manifest"
             --plan-entry "source\t${CMAKE_CURRENT_SOURCE_DIR}/desktop/modules/keke_klvk/content"
             --plan-entry "manifest\tcontent/klvk_compute_shader_example_copy_files.manifest"
-            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/compute_shader/content"
+            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/compute_shader/content"
             --plan-entry "manifest\tcontent/klvk_copy_files.manifest"
-            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/klvk/content"
+            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/klvk/content"
             --plan-entry "manifest\tcontent/klvk_curve_fractal_example_copy_files.manifest"
-            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/curve_fractal/content"
+            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/curve_fractal/content"
             --plan-entry "manifest\tcontent/klvk_fractal_example_copy_files.manifest"
-            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/fractal/content"
+            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/fractal/content"
             --plan-entry "manifest\tcontent/klvk_geometry_shader_example_copy_files.manifest"
-            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/geometry_shader/content"
+            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/geometry_shader/content"
             --plan-entry "manifest\tcontent/klvk_markdown_example_copy_files.manifest"
-            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/markdown/content"
+            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/markdown/content"
             --plan-entry "manifest\tcontent/klvk_minimal_cube_example_copy_files.manifest"
-            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/minimal_cube/content"
+            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/minimal_cube/content"
             --plan-entry "manifest\tcontent/klvk_minimal_quad_example_copy_files.manifest"
-            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/minimal_quad/content"
+            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/minimal_quad/content"
             --plan-entry "manifest\tcontent/klvk_polygon_modes_test_copy_files.manifest"
-            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/tests/polygon_modes/content"
+            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/tests/polygon_modes/content"
             --plan-entry "manifest\tcontent/klvk_post_processing_example_copy_files.manifest"
-            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/post_processing/content"
+            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/post_processing/content"
             --plan-entry "manifest\tcontent/klvk_render_to_texture_example_copy_files.manifest"
-            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/render_to_texture/content"
+            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/render_to_texture/content"
             --plan-entry "manifest\tcontent/klvk_simple_lit_cube_example_copy_files.manifest"
-            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/simple_lit_cube/content"
+            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/simple_lit_cube/content"
             --plan-entry "manifest\tcontent/klvk_stencil_example_copy_files.manifest"
-            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/stencil/content"
+            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/stencil/content"
             --plan-entry "manifest\tcontent/klvk_text_example_copy_files.manifest"
-            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/text/content"
+            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/text/content"
             --plan-entry "manifest\tcontent/klvk_textured_quad_example_copy_files.manifest"
-            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/textured_quad/content"
+            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/textured_quad/content"
             --plan-entry "manifest\tcontent/klvk_two_textures_example_copy_files.manifest"
-            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/two_textures/content"
+            --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/two_textures/content"
             --plan-entry "manifest\tcontent/lantern_vault_copy_files.manifest"
             --plan-entry "source\t${CMAKE_CURRENT_SOURCE_DIR}/development/examples/lantern_vault/content"
             --plan-entry "manifest\tcontent/switchyard_copy_files.manifest"
@@ -139,9 +139,9 @@ option(ZLIB_BUILD_TESTING "" OFF)
 option(ZLIB_INSTALL "" OFF)
 add_subdirectory(${YAE_zlib_SOURCES} yae_modules/madler/zlib/v1.3.2 SYSTEM)
 
-include(${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/dependencies/zlib_target.cmake)
-set(YAE_klvk_image_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/image)
-add_subdirectory(${YAE_klvk_image_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/image SYSTEM)
+include(${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/dependencies/zlib_target.cmake)
+set(YAE_klvk_image_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/image)
+add_subdirectory(${YAE_klvk_image_SOURCES} yae_modules/Sunday111/klvk/main/image SYSTEM)
 
 set(YAE_keke_assets_SOURCES authoring/modules/keke_assets)
 add_subdirectory(${YAE_keke_assets_SOURCES} yae_modules/authoring/modules/keke_assets SYSTEM)
@@ -152,8 +152,8 @@ add_subdirectory(${YAE_keke_cli_SOURCES} yae_modules/authoring/modules/keke_cli 
 set(YAE_drift_orchard_cli_SOURCES development/hosts/drift_orchard_cli)
 add_subdirectory(${YAE_drift_orchard_cli_SOURCES} yae_modules/development/hosts/drift_orchard_cli SYSTEM)
 
-set(YAE_kiki_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/kiki)
-add_subdirectory(${YAE_kiki_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/kiki SYSTEM)
+set(YAE_kiki_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/kiki)
+add_subdirectory(${YAE_kiki_SOURCES} yae_modules/Sunday111/klvk/main/kiki SYSTEM)
 
 set(YAE_ass_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/ass/main/modules/ass)
 add_subdirectory(${YAE_ass_SOURCES} yae_modules/Sunday111/ass/main/modules/ass SYSTEM)
@@ -186,7 +186,7 @@ option(DO_TESTING "" OFF)
 option(PIC_ALWAYS "" ON)
 add_subdirectory(${YAE_libdwarf_SOURCES} yae_modules/davea42/libdwarf-code/v2.3.2 SYSTEM)
 
-include(${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/dependencies/Findlibdwarf.cmake)
+include(${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/dependencies/Findlibdwarf.cmake)
 # https://github.com/jeremy-rifkin/cpptrace main
 set(YAE_cpptrace_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/jeremy-rifkin/cpptrace/main)
 option(CPPTRACE_USE_EXTERNAL_LIBDWARF "" ON)
@@ -246,8 +246,8 @@ option(FT_DISABLE_BZIP2 "" ON)
 option(FT_DISABLE_ZLIB "" ON)
 add_subdirectory(${YAE_freetype_SOURCES} yae_modules/freetype/freetype/VER-2-14-3 SYSTEM)
 
-set(YAE_klvk_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/klvk)
-add_subdirectory(${YAE_klvk_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/klvk SYSTEM)
+set(YAE_klvk_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/klvk)
+add_subdirectory(${YAE_klvk_SOURCES} yae_modules/Sunday111/klvk/main/klvk SYSTEM)
 
 set(YAE_keke_klvk_SOURCES desktop/modules/keke_klvk)
 add_subdirectory(${YAE_keke_klvk_SOURCES} yae_modules/desktop/modules/keke_klvk SYSTEM)
@@ -347,110 +347,110 @@ add_subdirectory(${YAE_yae_example_tests_SOURCES} yae_modules/Sunday111/yae-supp
 set(YAE_yae_example_tests_main_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/yae-support/main/modules/examples/yae_example_tests_main)
 add_subdirectory(${YAE_yae_example_tests_main_SOURCES} yae_modules/Sunday111/yae-support/main/modules/examples/yae_example_tests_main SYSTEM)
 
-set(YAE_kiki_benchmark_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/benchmarks/kiki)
-add_subdirectory(${YAE_kiki_benchmark_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/benchmarks/kiki SYSTEM)
+set(YAE_kiki_benchmark_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/benchmarks/kiki)
+add_subdirectory(${YAE_kiki_benchmark_SOURCES} yae_modules/Sunday111/klvk/main/benchmarks/kiki SYSTEM)
 
-set(YAE_kiki_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/tests/kiki)
-add_subdirectory(${YAE_kiki_test_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/tests/kiki SYSTEM)
+set(YAE_kiki_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/tests/kiki)
+add_subdirectory(${YAE_kiki_test_SOURCES} yae_modules/Sunday111/klvk/main/tests/kiki SYSTEM)
 
-set(YAE_klvk_application_frame_pacing_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/tests/application_frame_pacing)
-add_subdirectory(${YAE_klvk_application_frame_pacing_test_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/tests/application_frame_pacing SYSTEM)
+set(YAE_klvk_application_frame_pacing_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/tests/application_frame_pacing)
+add_subdirectory(${YAE_klvk_application_frame_pacing_test_SOURCES} yae_modules/Sunday111/klvk/main/tests/application_frame_pacing SYSTEM)
 
-set(YAE_klvk_compute_shader_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/compute_shader)
-add_subdirectory(${YAE_klvk_compute_shader_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/compute_shader SYSTEM)
+set(YAE_klvk_compute_shader_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/compute_shader)
+add_subdirectory(${YAE_klvk_compute_shader_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/compute_shader SYSTEM)
 
-set(YAE_klvk_curve_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/curve)
-add_subdirectory(${YAE_klvk_curve_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/curve SYSTEM)
+set(YAE_klvk_curve_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/curve)
+add_subdirectory(${YAE_klvk_curve_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/curve SYSTEM)
 
-set(YAE_klvk_curve_fractal_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/curve_fractal)
-add_subdirectory(${YAE_klvk_curve_fractal_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/curve_fractal SYSTEM)
+set(YAE_klvk_curve_fractal_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/curve_fractal)
+add_subdirectory(${YAE_klvk_curve_fractal_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/curve_fractal SYSTEM)
 
-set(YAE_klvk_diagnostic_config_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/tests/diagnostic_config)
-add_subdirectory(${YAE_klvk_diagnostic_config_test_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/tests/diagnostic_config SYSTEM)
+set(YAE_klvk_diagnostic_config_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/tests/diagnostic_config)
+add_subdirectory(${YAE_klvk_diagnostic_config_test_SOURCES} yae_modules/Sunday111/klvk/main/tests/diagnostic_config SYSTEM)
 
-set(YAE_klvk_diagnostic_replay_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/tests/diagnostic_replay)
-add_subdirectory(${YAE_klvk_diagnostic_replay_test_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/tests/diagnostic_replay SYSTEM)
+set(YAE_klvk_diagnostic_replay_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/tests/diagnostic_replay)
+add_subdirectory(${YAE_klvk_diagnostic_replay_test_SOURCES} yae_modules/Sunday111/klvk/main/tests/diagnostic_replay SYSTEM)
 
-set(YAE_klvk_event_manager_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/tests/event_manager)
-add_subdirectory(${YAE_klvk_event_manager_test_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/tests/event_manager SYSTEM)
+set(YAE_klvk_event_manager_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/tests/event_manager)
+add_subdirectory(${YAE_klvk_event_manager_test_SOURCES} yae_modules/Sunday111/klvk/main/tests/event_manager SYSTEM)
 
-set(YAE_klvk_falling_sand_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/falling_sand)
-add_subdirectory(${YAE_klvk_falling_sand_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/falling_sand SYSTEM)
+set(YAE_klvk_falling_sand_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/falling_sand)
+add_subdirectory(${YAE_klvk_falling_sand_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/falling_sand SYSTEM)
 
-set(YAE_klvk_font_face_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/tests/font_face)
-add_subdirectory(${YAE_klvk_font_face_test_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/tests/font_face SYSTEM)
+set(YAE_klvk_font_face_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/tests/font_face)
+add_subdirectory(${YAE_klvk_font_face_test_SOURCES} yae_modules/Sunday111/klvk/main/tests/font_face SYSTEM)
 
-set(YAE_klvk_fractal_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/fractal)
-add_subdirectory(${YAE_klvk_fractal_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/fractal SYSTEM)
+set(YAE_klvk_fractal_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/fractal)
+add_subdirectory(${YAE_klvk_fractal_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/fractal SYSTEM)
 
-set(YAE_klvk_geometry_shader_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/geometry_shader)
-add_subdirectory(${YAE_klvk_geometry_shader_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/geometry_shader SYSTEM)
+set(YAE_klvk_geometry_shader_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/geometry_shader)
+add_subdirectory(${YAE_klvk_geometry_shader_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/geometry_shader SYSTEM)
 
-set(YAE_klvk_image_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/tests/image)
-add_subdirectory(${YAE_klvk_image_test_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/tests/image SYSTEM)
+set(YAE_klvk_image_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/tests/image)
+add_subdirectory(${YAE_klvk_image_test_SOURCES} yae_modules/Sunday111/klvk/main/tests/image SYSTEM)
 
-set(YAE_klvk_kiki_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/kiki)
-add_subdirectory(${YAE_klvk_kiki_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/kiki SYSTEM)
+set(YAE_klvk_kiki_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/kiki)
+add_subdirectory(${YAE_klvk_kiki_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/kiki SYSTEM)
 
-set(YAE_klvk_kiki_style_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/tests/kiki_style)
-add_subdirectory(${YAE_klvk_kiki_style_test_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/tests/kiki_style SYSTEM)
+set(YAE_klvk_kiki_style_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/tests/kiki_style)
+add_subdirectory(${YAE_klvk_kiki_style_test_SOURCES} yae_modules/Sunday111/klvk/main/tests/kiki_style SYSTEM)
 
-set(YAE_klvk_markdown_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/markdown)
-add_subdirectory(${YAE_klvk_markdown_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/markdown SYSTEM)
+set(YAE_klvk_markdown_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/markdown)
+add_subdirectory(${YAE_klvk_markdown_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/markdown SYSTEM)
 
-set(YAE_klvk_minimal_cube_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/minimal_cube)
-add_subdirectory(${YAE_klvk_minimal_cube_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/minimal_cube SYSTEM)
+set(YAE_klvk_minimal_cube_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/minimal_cube)
+add_subdirectory(${YAE_klvk_minimal_cube_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/minimal_cube SYSTEM)
 
-set(YAE_klvk_minimal_quad_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/minimal_quad)
-add_subdirectory(${YAE_klvk_minimal_quad_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/minimal_quad SYSTEM)
+set(YAE_klvk_minimal_quad_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/minimal_quad)
+add_subdirectory(${YAE_klvk_minimal_quad_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/minimal_quad SYSTEM)
 
-set(YAE_klvk_painter2d_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/painter2d)
-add_subdirectory(${YAE_klvk_painter2d_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/painter2d SYSTEM)
+set(YAE_klvk_painter2d_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/painter2d)
+add_subdirectory(${YAE_klvk_painter2d_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/painter2d SYSTEM)
 
-set(YAE_klvk_pendulum_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/pendulum)
-add_subdirectory(${YAE_klvk_pendulum_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/pendulum SYSTEM)
+set(YAE_klvk_pendulum_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/pendulum)
+add_subdirectory(${YAE_klvk_pendulum_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/pendulum SYSTEM)
 
-set(YAE_klvk_perf_recorder_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/tests/perf_recorder)
-add_subdirectory(${YAE_klvk_perf_recorder_test_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/tests/perf_recorder SYSTEM)
+set(YAE_klvk_perf_recorder_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/tests/perf_recorder)
+add_subdirectory(${YAE_klvk_perf_recorder_test_SOURCES} yae_modules/Sunday111/klvk/main/tests/perf_recorder SYSTEM)
 
-set(YAE_klvk_polygon_modes_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/tests/polygon_modes)
-add_subdirectory(${YAE_klvk_polygon_modes_test_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/tests/polygon_modes SYSTEM)
+set(YAE_klvk_polygon_modes_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/tests/polygon_modes)
+add_subdirectory(${YAE_klvk_polygon_modes_test_SOURCES} yae_modules/Sunday111/klvk/main/tests/polygon_modes SYSTEM)
 
-set(YAE_klvk_post_processing_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/post_processing)
-add_subdirectory(${YAE_klvk_post_processing_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/post_processing SYSTEM)
+set(YAE_klvk_post_processing_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/post_processing)
+add_subdirectory(${YAE_klvk_post_processing_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/post_processing SYSTEM)
 
-set(YAE_klvk_procedural_texture_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/tests/procedural_texture)
-add_subdirectory(${YAE_klvk_procedural_texture_test_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/tests/procedural_texture SYSTEM)
+set(YAE_klvk_procedural_texture_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/tests/procedural_texture)
+add_subdirectory(${YAE_klvk_procedural_texture_test_SOURCES} yae_modules/Sunday111/klvk/main/tests/procedural_texture SYSTEM)
 
-set(YAE_klvk_render_to_texture_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/render_to_texture)
-add_subdirectory(${YAE_klvk_render_to_texture_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/render_to_texture SYSTEM)
+set(YAE_klvk_render_to_texture_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/render_to_texture)
+add_subdirectory(${YAE_klvk_render_to_texture_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/render_to_texture SYSTEM)
 
-set(YAE_klvk_shader_cache_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/tests/shader_cache)
-add_subdirectory(${YAE_klvk_shader_cache_test_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/tests/shader_cache SYSTEM)
+set(YAE_klvk_shader_cache_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/tests/shader_cache)
+add_subdirectory(${YAE_klvk_shader_cache_test_SOURCES} yae_modules/Sunday111/klvk/main/tests/shader_cache SYSTEM)
 
-set(YAE_klvk_simple_lit_cube_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/simple_lit_cube)
-add_subdirectory(${YAE_klvk_simple_lit_cube_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/simple_lit_cube SYSTEM)
+set(YAE_klvk_simple_lit_cube_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/simple_lit_cube)
+add_subdirectory(${YAE_klvk_simple_lit_cube_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/simple_lit_cube SYSTEM)
 
-set(YAE_klvk_stencil_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/stencil)
-add_subdirectory(${YAE_klvk_stencil_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/stencil SYSTEM)
+set(YAE_klvk_stencil_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/stencil)
+add_subdirectory(${YAE_klvk_stencil_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/stencil SYSTEM)
 
-set(YAE_klvk_tetris_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/tetris)
-add_subdirectory(${YAE_klvk_tetris_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/tetris SYSTEM)
+set(YAE_klvk_tetris_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/tetris)
+add_subdirectory(${YAE_klvk_tetris_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/tetris SYSTEM)
 
-set(YAE_klvk_text_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/text)
-add_subdirectory(${YAE_klvk_text_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/text SYSTEM)
+set(YAE_klvk_text_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/text)
+add_subdirectory(${YAE_klvk_text_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/text SYSTEM)
 
-set(YAE_klvk_textured_quad_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/textured_quad)
-add_subdirectory(${YAE_klvk_textured_quad_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/textured_quad SYSTEM)
+set(YAE_klvk_textured_quad_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/textured_quad)
+add_subdirectory(${YAE_klvk_textured_quad_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/textured_quad SYSTEM)
 
-set(YAE_klvk_timer_manager_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/tests/timer_manager)
-add_subdirectory(${YAE_klvk_timer_manager_test_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/tests/timer_manager SYSTEM)
+set(YAE_klvk_timer_manager_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/tests/timer_manager)
+add_subdirectory(${YAE_klvk_timer_manager_test_SOURCES} yae_modules/Sunday111/klvk/main/tests/timer_manager SYSTEM)
 
-set(YAE_klvk_two_textures_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/examples/two_textures)
-add_subdirectory(${YAE_klvk_two_textures_example_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/examples/two_textures SYSTEM)
+set(YAE_klvk_two_textures_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/two_textures)
+add_subdirectory(${YAE_klvk_two_textures_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/two_textures SYSTEM)
 
-set(YAE_klvk_vulkan_hpp_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/feature_kiki-docking/tests/vulkan_hpp)
-add_subdirectory(${YAE_klvk_vulkan_hpp_test_SOURCES} yae_modules/Sunday111/klvk/feature_kiki-docking/tests/vulkan_hpp SYSTEM)
+set(YAE_klvk_vulkan_hpp_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/tests/vulkan_hpp)
+add_subdirectory(${YAE_klvk_vulkan_hpp_test_SOURCES} yae_modules/Sunday111/klvk/main/tests/vulkan_hpp SYSTEM)
 
 set(YAE_refl_tests_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/refl/main/modules/refl_tests)
 add_subdirectory(${YAE_refl_tests_SOURCES} yae_modules/Sunday111/refl/main/modules/refl_tests SYSTEM)

@@ -6,8 +6,6 @@ A C++23 game engine for small 2D and 3D games. A game supplies a native gameplay
 
 The desktop build targets Linux x86-64. Install [YAE](https://github.com/Sunday111/yae), uv, a recent Clang with C++23 explicit object parameters, CMake, Ninja and Python 3.12+. The klvk build needs Vulkan, the Wayland and X11 development packages for GLFW, pkg-config and the FFmpeg development libraries. See the [Linux build](.github/workflows/tests.yml) for the package list.
 
-The desktop and authoring packages currently select the branch for [klvk PR #49](https://github.com/Sunday111/klvk/pull/49) so a fresh build includes Kiki docking. Both packages should switch to klvk main together when that change lands.
-
 From this directory, build the separate player first so **Run** can find it beside the editor.
 
 ```sh
