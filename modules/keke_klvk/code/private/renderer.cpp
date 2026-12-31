@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <keke_import/obj.hpp>
 #include <keke_klvk/projection.hpp>
@@ -8,10 +7,10 @@
 #include <klvk/filesystem/filesystem.hpp>
 #include <klvk/mesh/procedural_mesh_generator.hpp>
 #include <klvk/rhi/graphics.hpp>
+#include <klvk/rhi/vertex_stream.hpp>
 #include <klvk/window.hpp>
 #include <limits>
 #include <map>
-#include <optional>
 #include <stdexcept>
 
 namespace keke
@@ -128,23 +127,6 @@ struct Batch
     u32 count;
 };
 
-struct ViewUploads
-{
-    std::vector<rhi::Buffer> buffers;
-
-    const rhi::Buffer& Write(rhi::Graphics& device, std::size_t view, std::span<const Instance> instances)
-    {
-        if (view == buffers.size()) buffers.emplace_back();
-        auto& buffer = buffers.at(view);
-        if (buffer.Size() < instances.size_bytes())
-        {
-            const auto size = std::bit_ceil(instances.size_bytes());
-            buffer = device.CreateBuffer(rhi::BufferUsage::Vertex, size);
-        }
-        buffer.Write(std::as_bytes(instances));
-        return buffer;
-    }
-};
 }  // namespace
 
 struct Renderer::Impl
@@ -164,9 +146,7 @@ struct Renderer::Impl
     std::map<Path, Resources> scenes;
     rhi::Pipeline solid;
     rhi::Pipeline overlay;
-    std::array<ViewUploads, klvk::Application::kFramesInFlight> uploads;
-    std::optional<u64> last_frame;
-    std::size_t next_view = 0;
+    rhi::VertexStream uploads{device};
     std::vector<Instance> instances;
     std::vector<Batch> batches;
 
@@ -253,14 +233,6 @@ struct Renderer::Impl
 
     void Draw(const Frame& frame, V2 origin, V2 extent)
     {
-        const auto slot = app.GetFrameInFlightIndex();
-        const auto id = app.GetFrameId();
-        if (last_frame != id)
-        {
-            next_view = 0;
-            last_frame = id;
-        }
-
         const V2 screen = app.GetWindow().GetSize2f();
         const V2 end = origin + extent;
         if (!(origin.x() >= -0.5f && origin.y() >= -0.5f && extent.x() > 0 && extent.y() > 0 &&
@@ -300,8 +272,7 @@ struct Renderer::Impl
             Add(quad, Texture(resources, sprite.texture), V3{sprite.center, 0.f}, sprite.Model(), sprite.color);
         }
         if (instances.empty()) return;
-        const auto& buffer = uploads[slot].Write(device, next_view, instances);
-        ++next_view;
+        const auto& buffer = uploads.Upload(std::as_bytes(std::span{instances}));
         device.SetViewport(origin, extent);
         const MatrixRows canvas{
             edt::Vec4f{2.f / 1280.f, 0, 0, -1},

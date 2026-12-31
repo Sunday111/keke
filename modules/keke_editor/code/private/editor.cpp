@@ -40,8 +40,6 @@ struct Row
 {
     size_t index;
     size_t depth;
-    TransformFrame frame;
-    bool active;
 };
 
 struct Gesture
@@ -75,6 +73,7 @@ struct Editor::State
     std::deque<Snapshot> undo, redo;
     std::optional<Snapshot> pending;
     std::vector<Row> rows;
+    std::vector<ResolvedObject> resolved;
     std::vector<size_t> visible;
     bool layout_dirty = true;
     fs::path dragging_asset;
@@ -159,21 +158,18 @@ struct Editor::State
             indices.emplace(object.id, i);
             children[object.parent].push_back(i);
         }
-        auto visit =
-            [&](auto& self, const std::string& parent, size_t depth, TransformFrame world, bool enabled) -> void
+        resolved = ResolveHierarchy(scene);
+        auto visit = [&](auto& self, const std::string& parent, size_t depth) -> void
         {
             auto found = children.find(parent);
             if (found == children.end()) return;
             for (auto index : found->second)
             {
-                auto& object = scene.objects[index];
-                auto active = enabled && object.enabled;
-                auto position = world.Compose(object.LocalFrame());
-                rows.push_back({index, depth, position, active});
-                self(self, object.id, depth + 1, position, active);
+                rows.push_back({index, depth});
+                self(self, scene.objects[index].id, depth + 1);
             }
         };
-        visit(visit, "", 0, {}, true);
+        visit(visit, "", 0);
         if (!indices.contains(selection)) selection = rows.empty() ? "" : scene.objects[rows.front().index].id;
     }
 
@@ -394,8 +390,8 @@ struct Editor::State
                 ui.Fill(rect, ui.Get(kiki::style::Hover));
             }
             if (object.id == selection) ui.Fill(rect, ui.Get(kiki::style::Accent));
-            ui.Label(rect, object.name, ui.Get(row.active ? kiki::style::Text : kiki::style::Quote));
-            if (!row.active) ui.Border(rect, ui.Get(kiki::style::Field));
+            ui.Label(rect, object.name, ui.Get(resolved[row.index].active ? kiki::style::Text : kiki::style::Quote));
+            if (!resolved[row.index].active) ui.Border(rect, ui.Get(kiki::style::Field));
             ui.PopId();
         }
         ui.Space(static_cast<float>(visible.size() - last) * height);
@@ -636,7 +632,7 @@ struct Editor::State
                             .01f));
                 }
             }
-            auto pos = WorldPosition(scene, object);
+            auto pos = resolved[indices.at(selection)].frame.position;
             ui.Text(
                 std::format("World   {:.2f}   {:.2f}   {:.2f}", pos.x(), pos.y(), pos.z()),
                 ui.Get(kiki::style::Quote));
@@ -883,8 +879,7 @@ struct Editor::State
         if (inside && !move && !ui.HasModal() && !ui.WantsText() && !ui.IsActive() && !ui.OverlayCapturesMouse())
         {
             std::optional<V3> selected;
-            if (auto it = indices.find(selection); it != indices.end())
-                selected = WorldPosition(scene, scene.objects[it->second]);
+            if (auto it = indices.find(selection); it != indices.end()) selected = resolved[it->second].frame.position;
             camera.Update(ui, view, frame, selected);
         }
         Projection projection(frame, view.position, view.size);
@@ -915,7 +910,7 @@ struct Editor::State
         auto canvas_cursor = cursor * V2{1280, 720} / view.size;
         for (auto row : rows)
         {
-            if (!row.active) continue;
+            if (!resolved[row.index].active) continue;
             const auto& item = scene.objects[row.index];
             bool flat = inSpriteSpace(item);
             if (picking && item.visual)
@@ -923,8 +918,9 @@ struct Editor::State
                 auto& visual = *item.visual;
                 if (flat)
                 {
-                    auto d = (canvas_cursor - spritePoint(row.frame.position)) / (sprites ? camera.Zoom() : 1.f);
-                    const auto inverse = SceneSprite(row.frame, visual).Model().TryInverse();
+                    auto d = (canvas_cursor - spritePoint(resolved[row.index].frame.position)) /
+                             (sprites ? camera.Zoom() : 1.f);
+                    const auto inverse = SceneSprite(resolved[row.index].frame, visual).Model().TryInverse();
                     if (!inverse) continue;
                     const auto unit = inverse->Vector({d, 0});
                     if (std::abs(unit.x()) <= .5f && std::abs(unit.y()) <= .5f &&
@@ -933,12 +929,12 @@ struct Editor::State
                 }
                 else
                 {
-                    boxes.push_back(SceneMesh(row.frame, visual));
+                    boxes.push_back(SceneMesh(resolved[row.index].frame, visual));
                     box_rows.push_back(row);
                 }
             }
-            auto pixel = flat ? std::optional{projection.ProjectSprite(spritePoint(row.frame.position))}
-                              : projection.Project(row.frame.position);
+            auto pixel = flat ? std::optional{projection.ProjectSprite(spritePoint(resolved[row.index].frame.position))}
+                              : projection.Project(resolved[row.index].frame.position);
             if (!pixel) continue;
             const bool chosen = item.id == selection;
             float radius = ui.Scale() * (chosen ? 8.f : 3.f);
@@ -967,10 +963,15 @@ struct Editor::State
             {
                 auto& item = scene.objects[hit->index];
                 selection = item.id;
-                const auto parent = item.parent.empty() ? TransformFrame{}
-                                                        : WorldFrame(scene, scene.objects.at(indices.at(item.parent)));
+                const auto parent = item.parent.empty() ? TransformFrame{} : resolved[indices.at(item.parent)].frame;
                 if (auto inverse = parent.Axes().TryInverse())
-                    move = Gesture{item.id, mouse, item.position, hit->frame.position, *inverse, inSpriteSpace(item)};
+                    move = Gesture{
+                        item.id,
+                        mouse,
+                        item.position,
+                        resolved[hit->index].frame.position,
+                        *inverse,
+                        inSpriteSpace(item)};
                 else
                     Notify("Cannot drag under a singular parent", true);
             }
@@ -1145,7 +1146,7 @@ struct Editor::State
     }
 };
 
-Editor::Editor(fs::path path) : draft(LoadScene(path)), state_(std::make_unique<State>(draft, fs::absolute(path))) {}
+Editor::Editor(fs::path path) : draft_(LoadScene(path)), state_(std::make_unique<State>(draft_, fs::absolute(path))) {}
 Editor::~Editor() = default;
 std::uint64_t Editor::AssetVersion() const
 {
@@ -1184,6 +1185,11 @@ void Editor::RegisterPanel(std::string title, Panel draw)
 void Editor::Select(std::string_view id)
 {
     if (state_->indices.contains(std::string(id))) state_->selection = id;
+}
+
+void Editor::AppendDraftVisuals(Frame& frame) const
+{
+    AppendResolvedVisuals(frame, draft_, state_->resolved, ScenePath().parent_path());
 }
 
 void Editor::PrepareView(Frame& frame)
@@ -1245,7 +1251,7 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
     else if (state.move)
         state.Cancel();
     if (!ui.MouseDown(kiki::ButtonId::Left)) state.dragging_asset.clear();
-    if (state.redraw) state.Rebuild();
+    if (state.redraw) state.Try([&] { state.Rebuild(); });
     state.redraw = false;
     if (state.pending && !state.move && !ui.IsActive() && !ui.WantsText()) state.Try([&] { state.Commit(); });
     return state.Modals(ui, action);

@@ -435,7 +435,7 @@ void GameObject::Destroy()
     if (pending_ || world_.stopped_) return;
     MarkPending();
     world_.removal_pending_ = true;
-    if (!world_.dispatch_ && !world_.committing_) world_.Sweep(world_.roots_);
+    if (!world_.dispatch_ && !world_.committing_) world_.FlushRemovals();
 }
 
 void World::Retire(GameObject& object)
@@ -446,24 +446,34 @@ void World::Retire(GameObject& object)
     if (++slot.generation) free_.push_back(object.handle_.slot);
 }
 
+void World::FlushRemovals()
+{
+    if (!removal_pending_) return;
+    ScopeFlag guard(dispatch_);
+    // Stop callbacks can mark an earlier sibling or ancestor for destruction.
+    Cleanup cleanup;
+    while (std::exchange(removal_pending_, false)) cleanup.Attempt([&] { Sweep(roots_); });
+    cleanup.Finish();
+}
+
 void World::Sweep(Objects& objects)
 {
-    for (auto it = objects.begin(); it != objects.end();)
+    Cleanup cleanup;
+    bool removed = false;
+    for (auto& object : objects)
     {
-        auto& object = **it;
-        if (object.pending_)
+        if (object->pending_)
         {
-            ScopeFlag guard(dispatch_);
-            object.Deactivate(true);
-            Retire(object);
-            it = objects.erase(it);
+            cleanup.Attempt([&] { object->Deactivate(true); });
+            Retire(*object);
+            removed = true;
         }
-        else
-        {
-            Sweep(object.children_);
-            ++it;
-        }
+        else if (!object->children_.empty())
+            cleanup.Attempt([&] { Sweep(object->children_); });
     }
+    // Compact only retired slots. A newly pending sibling still needs its callbacks.
+    if (removed) std::erase_if(objects, [this](const auto& object) { return !slots_[object->handle_.slot].object; });
+    cleanup.Finish();
 }
 
 void World::PreparePreview()
@@ -526,7 +536,7 @@ void World::Tick()
             }
             for (auto& root : roots_) Synchronise(*root);
         }
-        if (std::exchange(removal_pending_, false)) Sweep(roots_);
+        FlushRemovals();
     }
     catch (...)
     {

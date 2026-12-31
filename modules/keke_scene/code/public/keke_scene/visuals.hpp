@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <keke_scene/scene.hpp>
+#include <span>
 
 namespace keke
 {
@@ -41,15 +42,15 @@ struct VisualOwners
     std::vector<std::string> sprites, meshes;
 };
 
-inline void AppendVisuals(
+inline void AppendResolvedVisuals(
     Frame& frame,
     const Scene& scene,
+    std::span<const ResolvedObject> resolved,
     const std::filesystem::path& scene_root = {},
     VisualOwners* owners = nullptr)
 {
     frame.scene_root = scene_root;
-    if (std::ranges::none_of(scene.objects, [](const Object& object) { return object.visual.has_value(); })) return;
-    const auto resolved = ResolveHierarchy(scene);
+    if (resolved.size() != scene.objects.size()) throw std::invalid_argument("Stale visual hierarchy");
     for (std::size_t i = 0; i < scene.objects.size(); ++i)
     {
         const auto& visual = scene.objects[i].visual;
@@ -61,5 +62,18 @@ inline void AppendVisuals(
         else
             frame.boxes.push_back(SceneMesh(resolved[i].frame, *visual));
     }
+}
+inline void AppendVisuals(
+    Frame& frame,
+    const Scene& scene,
+    const std::filesystem::path& scene_root = {},
+    VisualOwners* owners = nullptr)
+{
+    if (std::ranges::none_of(scene.objects, [](const Object& object) { return object.visual.has_value(); }))
+    {
+        frame.scene_root = scene_root;
+        return;
+    }
+    AppendResolvedVisuals(frame, scene, ResolveHierarchy(scene), scene_root, owners);
 }
 }  // namespace keke

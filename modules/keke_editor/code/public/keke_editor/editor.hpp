@@ -30,9 +30,10 @@ public:
     Editor(const Editor&) = delete;
     Editor& operator=(const Editor&) = delete;
 
+    void AppendDraftVisuals(Frame& frame) const;
     void PrepareView(Frame& frame);
     bool CameraChanged() const;
-    Scene draft;
+    [[nodiscard]] const Scene& Draft() const { return draft_; }
     std::uint64_t dropped_ticks{};
     bool external_player = false;
     V2 origin{}, extent{};
@@ -50,6 +51,7 @@ public:
     void Select(std::string_view id);
 
 private:
+    Scene draft_;
     struct State;
     std::unique_ptr<State> state_;
 };

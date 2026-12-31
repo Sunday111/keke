@@ -266,6 +266,7 @@ private:
     GameObject& Spawn(GameObject* parent, std::string name);
     void Retire(GameObject& object);
     void Abort() noexcept;
+    void FlushRemovals();
     void Sweep(Objects& objects);
     void CheckEdit() const;
     void Synchronise(GameObject& root);

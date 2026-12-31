@@ -240,8 +240,9 @@ void CheckVisualFiles(const Scene& scene, const fs::path& file)
     }
 }
 
-Json Execute(std::string_view slug, std::string_view group, const clip::Result& args, Json& result)
+Json Execute(std::string_view slug, const clip::Result& args, Json& result)
 {
+    const auto& group = args.path.at(0);
     if (group == "schema")
     {
         auto schema = ObjectSchema();
@@ -351,7 +352,7 @@ int RunCli(int argc, char** argv, std::string_view slug)
             return 0;
         }
         machine = args.Contains("--json");
-        result["data"] = Execute(slug, tokens.front(), args, result);
+        result["data"] = Execute(slug, args, result);
         result["success"] = true;
         std::cout << result.dump(machine ? -1 : 2) << '\n';
         return 0;
