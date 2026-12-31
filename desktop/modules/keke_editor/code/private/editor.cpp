@@ -1,12 +1,14 @@
 #include <chrono>
 #include <deque>
 #include <format>
+#include <fstream>
 #include <keke_assets/catalogue.hpp>
 #include <keke_editor/editor.hpp>
 #include <keke_klvk/projection.hpp>
 #include <keke_scene/scene.hpp>
 #include <keke_scene/schema.hpp>
 #include <keke_scene/visuals.hpp>
+#include <kiki/dock_space.hpp>
 #include <kiki/ui.hpp>
 #include <optional>
 #include <random>
@@ -14,7 +16,6 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include "dock.hpp"
 #include "scene_camera.hpp"
 
 namespace keke
@@ -52,24 +53,6 @@ struct Gesture
     bool sprite;
 };
 
-void Paragraph(Ui& ui, std::string_view text)
-{
-    while (!text.empty())
-    {
-        size_t n = text.find(' ');
-        if (n == text.npos) n = text.size();
-        while (n < text.size())
-        {
-            const auto end = std::min(text.size(), text.find(' ', n + 1));
-            if (ui.Measure(text.substr(0, end)).x() + 2 * ui.Pixels(kiki::style::LabelPadding) > ui.Available().x())
-                break;
-            n = end;
-        }
-        ui.Text(text.substr(0, n));
-        text.remove_prefix(std::min(text.size(), n + 1));
-    }
-}
-
 bool Button(Ui& ui, std::string_view title, bool enabled = true)
 {
     ui.BeginDisabled(!enabled);
@@ -104,7 +87,8 @@ struct Editor::State
     fs::path asset;
     std::vector<std::string> log;
     std::map<std::string, Panel, std::less<>> extensions;
-    Workspace workspace;
+    kiki::DockSpace workspace{"editor"};
+    fs::path layout_file;
     bool dirty = false;
     std::uint64_t version = 1;
     std::uint64_t asset_version = 0;
@@ -119,11 +103,11 @@ struct Editor::State
 
     State(Scene& source, fs::path path) : scene(source), file(std::move(path)), saved(Revision(source))
     {
-        workspace.Register("Hierarchy", Dock::Left);
-        workspace.Register("Inspector", Dock::Right);
-        workspace.Register("Content", Dock::Bottom);
-        workspace.Register("Console", Dock::Bottom);
-        workspace.Register("Profiler", Dock::Bottom);
+        workspace.Register("Hierarchy", kiki::Dock::Left);
+        workspace.Register("Inspector", kiki::Dock::Right);
+        workspace.Register("Content", kiki::Dock::Bottom);
+        workspace.Register("Console", kiki::Dock::Bottom);
+        workspace.Register("Profiler", kiki::Dock::Bottom);
         Rebuild();
         Scan();
         Notify("Opened " + file.filename().string());
@@ -756,8 +740,8 @@ struct Editor::State
             Content(ui, playing);
         else if (name == "Console")
         {
-            Paragraph(ui, status.message);
-            for (auto& line : std::views::reverse(log)) Paragraph(ui, line);
+            ui.WrappedText(status.message);
+            for (auto& line : std::views::reverse(log)) ui.WrappedText(line);
         }
         else if (name == "Profiler")
         {
@@ -839,8 +823,7 @@ struct Editor::State
         bool inside = cursor.x() >= 0 && cursor.y() >= 0 && cursor.x() < view.size.x() && cursor.y() < view.size.y();
         bool released = !ui.MouseDown(kiki::ButtonId::Left);
         const bool sprites = frame.boxes.empty();
-        if (inside && !move && !ui.HasModal() && !ui.WantsText() && !ui.IsActive() &&
-            !workspace.OverFloating(ui.MousePosition()))
+        if (inside && !move && !ui.HasModal() && !ui.WantsText() && !ui.IsActive() && !ui.OverlayCapturesMouse())
         {
             std::optional<V3> selected;
             if (auto it = indices.find(selection); it != indices.end())
@@ -858,7 +841,7 @@ struct Editor::State
             return item.visual ? item.visual->kind == VisualKind::Sprite : sprites;
         };
         auto mouse = ui.MousePosition();
-        if (!dragging_asset.empty() && inside && !ui.HasModal() && !workspace.OverFloating(mouse))
+        if (!dragging_asset.empty() && inside && !ui.HasModal() && !ui.OverlayCapturesMouse())
         {
             if (released)
                 Try([&] { DropVisual(frame, view, mouse, projection); });
@@ -868,7 +851,7 @@ struct Editor::State
         float nearest = 18.f * ui.Scale();
         nearest *= nearest;
         const bool picking = inside && ui.MouseClicked(kiki::ButtonId::Left) && !ui.IsActive() && !ui.HasModal() &&
-                             !workspace.OverFloating(mouse);
+                             !ui.OverlayCapturesMouse();
         std::optional<Row> hit, sprite_hit;
         std::vector<Box> boxes;
         std::vector<Row> box_rows;
@@ -1078,7 +1061,7 @@ struct Editor::State
         if (ui.BeginModal(close))
         {
             ui.Text("Save your draft before closing?");
-            if (failed) Paragraph(ui, message);
+            if (failed) ui.WrappedText(message);
             if (ui.Button("Save") && Save())
             {
                 ui.CloseModal();
@@ -1126,7 +1109,7 @@ bool Editor::RequestClose(kiki::Context& ui)
 void Editor::RegisterPanel(std::string title, Panel draw)
 {
     if (!draw) throw std::invalid_argument("Panel draw callback is required");
-    state_->workspace.Register(title, Dock::Bottom);
+    state_->workspace.Register(title, kiki::Dock::Bottom);
     state_->extensions.emplace(std::move(title), std::move(draw));
 }
 
@@ -1152,7 +1135,12 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
     state.last_frame = now;
     if (state.restore)
     {
-        state.workspace.Restore(state.file.parent_path() / ".keke" / "local" / "editor.layout");
+        state.layout_file = state.file.parent_path() / ".keke" / "local" / "editor.layout";
+        if (std::ifstream in{state.layout_file})
+        {
+            std::string layout{std::istreambuf_iterator<char>{in}, {}};
+            if (!state.workspace.LoadLayout(layout)) state.Notify("Invalid workspace layout", true);
+        }
         state.restore = false;
     }
     kiki::Style style;
@@ -1166,6 +1154,13 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
         ui,
         body,
         [&](std::string_view panel) { state.DrawPanel(ui, panel, playing, status, frame); });
+    if (state.workspace.TakeLayoutChange())
+    {
+        std::error_code ec;
+        fs::create_directories(state.layout_file.parent_path(), ec);
+        if (ec || !(std::ofstream(state.layout_file) << state.workspace.SaveLayout()).flush())
+            state.Notify("Could not save workspace layout", true);
+    }
     if (frame) state.flat_view = frame->boxes.empty();
     if (state.flat_view)
     {

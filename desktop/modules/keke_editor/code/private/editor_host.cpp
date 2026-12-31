@@ -43,6 +43,10 @@ private:
                 throw std::runtime_error("Provide --project with a source scene outside the build directory.");
         }
         editor_ = std::make_unique<Editor>(source);
+        if (EmbedDiagnostics())
+            editor_->RegisterPanel(
+                "Diagnostics",
+                [this](kiki::Context&, const Scene&, std::string_view) { DrawDiagnostics(); });
         if (configure_) configure_(*editor_);
         GetWindow().SetTitle(("Keke  /  " + editor_->draft.name).c_str());
     }
@@ -164,7 +168,7 @@ private:
             {
                 if (!paused_ && action == Action::None)
                 {
-                    if (GetUi().WantsText() || GetUi().HasModal() || GetUi().IsActive())
+                    if (GetUi().HasModal())
                         ResetInput();
                     else
                         Advance(editor.origin, editor.extent);

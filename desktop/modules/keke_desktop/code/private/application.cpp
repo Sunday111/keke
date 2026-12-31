@@ -89,15 +89,16 @@ void Application::Start(const Scene& scene)
 }
 void Application::Advance(V2 origin, V2 extent)
 {
-    auto& window = GetWindow();
     if (extent.x() <= 0 || extent.y() <= 0) return;
-    V2 local = window.GetCursorPos() - origin;
-    bool inside = local.x() >= 0 && local.y() >= 0 && local.x() < extent.x() && local.y() < extent.y();
+    const auto& ui = GetUi();
+    const V2 local = ui.MousePosition() - origin;
+    const bool inside = !ui.OverlayCapturesMouse() && !ui.IsActive() && kiki::Rect{{}, extent}.Contains(local);
+    const bool keyboard = !ui.WantsKeyboard();
     auto cursor = V2{local.x() * 1280 / extent.x(), local.y() * 720 / extent.y()};
     if (cursor_ready_ && inside) input_.delta += cursor - input_.cursor;
-    input_.cursor = cursor;
+    if (inside) input_.cursor = cursor;
     cursor_ready_ = inside;
-    using K = klvk::Key;
+    using K = kiki::Key;
     constexpr std::array keys{
         K::W,
         K::A,
@@ -115,13 +116,16 @@ void Application::Advance(V2 origin, V2 extent)
         K::Num3,
         K::Num4};
     static_assert(keys.size() == static_cast<size_t>(Key::Mouse));
-    for (size_t i = 0; i < input_.held.size(); ++i)
+    for (size_t i = 0; i < keys.size(); ++i)
     {
-        bool held = i < keys.size() ? window.IsKeyPressed(keys[i])
-                                    : inside && window.IsMouseButtonPressed(klvk::MouseButton::Left);
-        input_.pressed[i] |= held && !input_.held[i];
-        input_.held[i] = held;
+        const bool pressed = keyboard && ui.KeyPressed(keys[i]);
+        input_.pressed[i] |= pressed;
+        input_.held[i] = keyboard && ui.KeyDown(keys[i]) && (pressed || input_.held[i]);
     }
+    constexpr auto mouse = static_cast<size_t>(Key::Mouse);
+    const bool clicked = inside && ui.MouseClicked(kiki::ButtonId::Left);
+    input_.pressed[mouse] |= clicked;
+    input_.held[mouse] = inside && ui.MouseDown(kiki::ButtonId::Left) && (clicked || input_.held[mouse]);
     const auto elapsed = step_ns_.value_or(
         static_cast<std::uint64_t>(std::clamp(static_cast<double>(GetLastFrameDurationSeconds()), 0., .25) * 1e9));
     constexpr std::uint64_t second = 1000000000;

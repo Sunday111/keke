@@ -4,7 +4,9 @@ A C++23 game engine for small 2D and 3D games. A game supplies a native gameplay
 
 ## Start with Drift Orchard
 
-The desktop build targets Linux x86-64. Install [YAE](https://github.com/Sunday111/yae), uv, a recent Clang with C++23 explicit object parameters, CMake, Ninja and Python 3.11+. The klvk build needs Vulkan, the Wayland and X11 development packages for GLFW, pkg-config and the FFmpeg development libraries. See the [Linux build](.github/workflows/tests.yml) for the package list.
+The desktop build targets Linux x86-64. Install [YAE](https://github.com/Sunday111/yae), uv, a recent Clang with C++23 explicit object parameters, CMake, Ninja and Python 3.12+. The klvk build needs Vulkan, the Wayland and X11 development packages for GLFW, pkg-config and the FFmpeg development libraries. See the [Linux build](.github/workflows/tests.yml) for the package list.
+
+The desktop and authoring packages currently select the branch for [klvk PR #49](https://github.com/Sunday111/klvk/pull/49) so a fresh build includes Kiki docking. Both packages should switch to klvk main together when that change lands.
 
 From this directory, build the separate player first so **Run** can find it beside the editor.
 
@@ -22,6 +24,8 @@ Use the wheel to zoom, middle-drag to pan, right-drag to orbit in 3D, **F** to f
 | `drift_orchard` | Gather drifting seeds in a 2D orchard | WASD to steer, Space to reverse polarity, R to replay |
 | `lantern_vault` | Redirect light through 3D puzzle chambers | WASD to walk, drag to look, E to rotate, R to reset |
 | `switchyard` | Route trains with a 2D switchboard and 3D railway | Click or use 1–3 to switch, A/D to pan, R to restart |
+
+Open **Diagnostics** beside **Profiler** in the bottom dock for klvk CPU recording and Speedscope export. Drag the tab into the centre to float it. Drag its title bar to move it, or drag the tab back to a dock. **Reset layout** restores the default positions. Scripted runs omit the panel unless `show_diagnostic_window` is enabled.
 
 Append `_editor`, `_player` or `_cli` to a prefix. Lantern Vault registers a custom light paths panel. The examples live in [development/examples](development/examples). Edit source content there. The build may replace staged files under `build/bin/content`.
 

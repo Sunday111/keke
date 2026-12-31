@@ -1,8 +1,6 @@
 cmake_minimum_required(VERSION 3.29)
 include(set_compiler_options)
 set(module_source_files
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/dock.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/dock.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/editor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/editor_host.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/player_process.hpp
