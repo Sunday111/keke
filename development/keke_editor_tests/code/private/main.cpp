@@ -379,6 +379,127 @@ void TestRepairMissingVisual()
     Check(d.Click("Play") == Action::Play, "Repair did not restore play");
 }
 
+void TestConflictReview()
+{
+    Fixture source;
+    constexpr auto conflict = R"({
+        "name":"Workshop","objects":[],
+        "prefabs":{"lamp":{"objects":[{"id":"lens","name":"Inherited","speed":7}]}},
+        "instances":[{"id":"left","prefab":"lamp","overrides":{"lens":{
+            "name":{"base":"Base","value":"Local"},"speed":{"base":2,"value":5}
+        }}}]
+    })";
+    std::ofstream(source.file) << conflict;
+    Driver d(source.file);
+    auto& editor = d.editor;
+    auto& scene = editor.Draft();
+    Check(
+        editor.HasPrefabConflicts() && !editor.IsDirty() && !editor.Save(),
+        "Opening a conflict must not write its candidate");
+    Check(d.Click("Play") == Action::None && d.Click("Run player") == Action::None, "Played unresolved conflicts");
+    d.ui.Keyboard(kiki::Key::F5, true);
+    Check(d.Draw() == Action::None, "F5 bypassed conflict review");
+    d.ui.Keyboard(kiki::Key::F5, false);
+    d.Click("+ Root");
+    Check(scene.objects.size() == 1, "Edited unresolved conflict preview");
+    d.Click("Keep local");
+    Check(editor.IsDirty() && !editor.Save(), "Saved a partial resolution");
+    d.Click("Reload");
+    Check(d.ui.HasModal(), "Reload lost partial choices");
+    d.Click("Cancel");
+    d.Click("Keep local");
+    d.Click("Back");
+    d.Click("Use inherited");
+    d.Click("Resolve conflicts");
+    Check(
+        editor.IsDirty() && scene.objects.front().name == "Local" && std::abs(scene.objects.front().speed - 7) < .001f,
+        "Resolution lost independent choices");
+    d.Click("Undo");
+    Check(!editor.Save() && d.Click("Play") == Action::None, "Undo lost conflict guard");
+    d.Click("Redo");
+    Check(
+        !editor.HasPrefabConflicts() && d.Click("Play") == Action::Play && editor.Save(),
+        "Resolved draft unavailable");
+    const auto saved = LoadScene(source.file);
+    Check(
+        saved.objects.front().name == "Local" && std::abs(saved.objects.front().speed - 7) < .001f,
+        "Saved choices were lost");
+    std::ofstream(source.file) << conflict;
+    d.Click("Reload");
+    d.Click("Use inherited");
+    d.Click("Keep local");
+    std::ofstream(source.file, std::ios::app) << " ";
+    d.Click("Resolve conflicts");
+    Check(!editor.Save() && d.Click("Play") == Action::None, "Resolution ignored external edit");
+    d.Click("Reload");
+    d.Click("Discard");
+    d.Click("Use inherited");
+    d.Click("Keep local");
+    d.Click("Resolve conflicts");
+    SaveScene(source.file, saved);
+    Check(
+        !editor.Save() && editor.IsDirty() && std::abs(scene.objects.front().speed - 5) < .001f,
+        "Saving stale review overwrote file or dropped draft");
+}
+
+void TestPrefabStructure()
+{
+    Driver d;
+    d.size = {1600, 1400};
+    std::ofstream(d.fixture.file) << R"({
+        "name":"Workshop","objects":[],
+        "prefabs":{"lamp":{"objects":[{"id":"mount","name":"Mount"},{"id":"lens","name":"Lens","parent":"mount"},
+            {"id":"bracket","name":"Bracket","parent":"mount"}]}},
+        "instances":[{"id":"left","prefab":"lamp"}]
+    })";
+    d.Click("Reload");
+    d.editor.Select("left/lens");
+    d.Draw();
+    d.Drag(d.At("Lens"), d.At("Bracket"));
+    const auto& scene = d.editor.Draft();
+    const std::vector<std::string> parent{"parent"};
+    Check(OverrideFields(scene, "left/lens") == parent, "Reparent lost structural edit");
+    d.Click("Local overrides");
+    d.Click("Apply");
+    d.Click("Apply all");
+    Check(OverrideFields(scene, "left/lens") == parent, "Promoted parent override");
+    d.Click("Revert");
+    Check(OverrideFields(scene, "left/lens").empty(), "Revert parent");
+    d.Click("Delete");
+    d.Click("Delete subtree");
+    Check(
+        scene.objects.size() == 2 && RemovedPrefabObjects(scene, "left/mount") == std::vector<std::string>{"left/lens"},
+        "Missing removed prefab child");
+    d.Click("Undo");
+    Check(scene.objects.size() == 3, "Undo prefab deletion");
+    d.Click("Redo");
+    Check(d.editor.Save(), "Save prefab deletion");
+    d.Click("Reload");
+    d.editor.Select("left/bracket");
+    d.Click("Restore");
+    Check(
+        scene.objects.size() == 3 && RemovedPrefabObjects(scene, "left/mount").empty(),
+        "Restore from another member");
+    d.Click("Undo");
+    Check(scene.objects.size() == 2 && !d.editor.IsDirty(), "Undo restored prefab child");
+
+    // The inherited preview would attach the lens to a hidden bracket.
+    std::ofstream(d.fixture.file) << R"({
+        "name":"Workshop","objects":[],
+        "prefabs":{"lamp":{"objects":[{"id":"mount","name":"Mount"},{"id":"lens","name":"Lens","parent":"bracket"},
+            {"id":"bracket","name":"Bracket","parent":"mount"}]}},
+        "instances":[{"id":"left","prefab":"lamp","removed":["bracket"],
+          "overrides":{"lens":{"parent":{"base":"old","value":"mount"}}}}]
+    })";
+    d.Click("Reload");
+    Check(d.editor.HasPrefabConflicts() && scene.objects.empty(), "Invalid preview exposed to editor");
+    d.Click("Use inherited");
+    Check(d.editor.HasPrefabConflicts() && !d.editor.Save(), "Accepted missing parent");
+    d.Click("Keep local");
+    d.Click("Resolve conflicts");
+    Check(d.editor.Save() && LoadScene(d.fixture.file).objects.at(1).parent == "left/mount", "Repair missing parent");
+}
+
 void TestPrefabInspector()
 {
     Driver d;
@@ -426,6 +547,8 @@ int main()
     {
         Test();
         TestPrefabInspector();
+        TestConflictReview();
+        TestPrefabStructure();
         TestImportedVisual();
         TestRepairMissingVisual();
         TestNestedAssetScope();

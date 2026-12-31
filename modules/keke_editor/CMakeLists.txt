@@ -5,6 +5,7 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/editor_assets.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/editor_host.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/player_process.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/prefab_review.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rendering_panel.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/scene_camera.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/keke_editor/editor.hpp)

@@ -40,6 +40,7 @@ public:
     Action
     Draw(kiki::Context&, V2 framebuffer, bool playing, bool paused, const Status&, const Frame* preview = nullptr);
     [[nodiscard]] bool Save();
+    [[nodiscard]] bool HasPrefabConflicts() const;
     [[nodiscard]] bool IsDirty() const;
     [[nodiscard]] std::uint64_t Version() const;
     [[nodiscard]] std::uint64_t AssetVersion() const;

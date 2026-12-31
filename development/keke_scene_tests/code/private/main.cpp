@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <keke_scene/conflicts.hpp>
 #include <keke_scene/scene.hpp>
 #include <keke_scene/schema.hpp>
 #include <map>
@@ -504,6 +505,106 @@ void TestPrefabs(const std::filesystem::path& path)
     Reject([&] { SceneFromJson(json); });
 }
 
+void TestInstanceStructure(const std::string& path)
+{
+    auto json = Json::parse(R"({
+      "name":"Room","objects":[{"id":"local","name":"Extra","parent":"left/lamp/glass"}],
+      "prefabs":{
+        "lamp":{"objects":[{"id":"glass","name":"Glass"},{"id":"tip","name":"Tip","parent":"glass"}]},
+        "fixture":{"objects":[{"id":"root","name":"Root"},{"id":"arm","name":"Arm","parent":"root","position":[2,0,0]},
+          {"id":"stand","name":"Stand","parent":"root"}],
+          "instances":[{"id":"lamp","prefab":"lamp","parent":"root"}]}},
+      "instances":[{"id":"left","prefab":"fixture"},{"id":"right","prefab":"fixture"}]
+    })");
+    auto scene = SceneFromJson(json);
+    const auto lens = "left/lamp/glass";
+    Reparent(scene, lens, "left/arm");
+    Check(Near(WorldPosition(scene, scene.objects.front()).x(), 0));
+    auto document = SceneDocument(scene);
+    Check(
+        document.at("instances")[0]["overrides"]["lamp/glass"]["parent"] ==
+        Json::parse(R"({"base":"root","value":"arm"})"));
+    Check(!document.at("instances")[1].contains("overrides"));
+    Reject([&] { ApplyOverrides(scene, lens); });
+    Reject([&] { Reparent(scene, "left/arm", lens); });
+    Check(SceneDocument(scene) == document);
+    DeleteSubtree(scene, "left/stand");
+    document = SceneDocument(scene);
+    document["prefabs"]["fixture"]["instances"][0]["parent"] = "stand";
+    std::ofstream(path) << document;
+    Reject([&] { LoadScene(path); });
+    auto review = ReviewPrefabs(path);
+    Check(!review.scene && review.conflicts.size() == 1 && review.conflicts.front().field == "left/lamp/glass.parent");
+    Reject([&] { (void)ReviewPrefabs(path, {false}); });
+    scene = ReviewPrefabs(path, {true}).scene.value();
+    auto before = SceneDocument(scene);
+    Reject([&] { RevertOverride(scene, lens, "parent"); });
+    Reject([&] { RevertOverrides(scene, lens); });
+    Check(SceneDocument(scene) == before);
+    SaveScene(path, scene, review.revision);
+    scene = LoadScene(path);
+    RestorePrefabObject(scene, "left/stand");
+    RevertOverride(scene, lens, "parent");
+    DeleteSubtree(scene, "left/stand");
+    Check(!IsPrefabObject(scene, lens) && IsPrefabObject(scene, "right/lamp/glass"));
+    Check(std::ranges::find(scene.objects, "local", &Object::id) == scene.objects.end());
+    Check(RemovedPrefabObjects(scene, "left/root").size() == 3);
+    Reject([&] { RestorePrefabObject(scene, lens); });
+    RestorePrefabObject(scene, "left/stand");
+    RestorePrefabObject(scene, lens);
+    RestorePrefabObject(scene, "left/lamp/tip");
+    Check(RemovedPrefabObjects(scene, "left/root").empty());
+    DeleteSubtree(scene, "left/root");
+    Check(SceneDocument(scene).at("instances").size() == 1 && IsPrefabObject(scene, "right/root"));
+    for (auto removed : {Json{"arm", "arm"}, Json{"root"}, Json{"absent"}})
+    {
+        json["instances"][0]["removed"] = removed;
+        Reject([&] { SceneFromJson(json); });
+    }
+    json["instances"][0]["removed"] = {"arm"};
+    json["objects"].push_back({{"id", "left/arm"}, {"name", "Impostor"}});
+    Reject([&] { SceneFromJson(json); });
+}
+
+void TestReservedIds()
+{
+    auto doc = Json::parse(R"({
+        "name":"Workshop","objects":[],
+        "prefabs":{
+            "L":{"objects":[{"id":"root","name":"Root"},
+                {"id":"arm","name":"Arm","parent":"root"},{"id":"tip","name":"Tip","parent":"arm"}]},
+            "P":{"objects":[{"id":"r","name":"Room"},{"id":"lamp/arm","name":"Impostor","parent":"r"}],
+                "instances":[{"id":"lamp","prefab":"L","parent":"r","removed":["arm"]}]}
+        },
+        "instances":[{"id":"i","prefab":"P"}]
+    })");
+    Reject<std::invalid_argument>([&] { SceneFromJson(doc); });
+
+    auto& room = doc["prefabs"]["P"];
+    room["objects"].erase(1);
+    room["instances"][0]["removed"] = {"arm", "tip"};
+    auto valid = SceneFromJson(doc);
+    Check(RemovedPrefabObjects(valid, "i/r").empty());
+    Check(SceneDocument(valid).at("prefabs") == doc.at("prefabs"));
+    doc["objects"].push_back({{"id", "i/lamp/arm"}, {"name", "Outer impostor"}});
+    Reject<std::invalid_argument>([&] { SceneFromJson(doc); });
+    doc["objects"].clear();
+
+    auto& variant = doc["prefabs"]["V"];
+    variant = Json::parse(R"({"base":"P","objects":[{"id":"lamp/tip","name":"Tip","parent":"r"}]})");
+    Reject<std::invalid_argument>([&] { SceneFromJson(doc); });
+    variant = Json::parse(R"({"base":"L","removed":["arm"],"objects":[{"id":"arm","name":"Arm","parent":"root"}]})");
+    Reject<std::invalid_argument>([&] { SceneFromJson(doc); });
+
+    variant["objects"].clear();
+    variant["removed"] = {"arm", "tip"};
+    doc["instances"].push_back({{"id", "j"}, {"prefab", "V"}});
+    doc["objects"].push_back({{"id", "other/arm"}, {"name", "Independent"}});
+    Check(SceneFromJson(doc).objects.size() == 4);
+    doc["objects"][0]["id"] = "j/arm";
+    Reject<std::invalid_argument>([&] { SceneFromJson(doc); });
+}
+
 struct Fixture
 {
     std::string directory = "/tmp/keke-scene-XXXXXX";
@@ -519,10 +620,15 @@ struct Fixture
 };
 }  // namespace
 
+void TestPrefabConflicts();
+
 int main()
 {
     Fixture fixture;
     TestSchema(fixture.directory + "/schema.json");
+    TestPrefabConflicts();
+    TestReservedIds();
+    TestInstanceStructure(fixture.directory + "/structure.json");
     TestVisualIdentity(fixture.directory + "/visual.json");
     TestGraph();
     TestTransforms(fixture.directory + "/poses.json");

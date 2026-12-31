@@ -78,12 +78,44 @@ def install_runtime(player, root, work):
     return sorted(set(needed + dynamic(library)[0]) - {compiler})
 
 
-def install_notices(build, root):
+def built_backends(build, player):
+    path = build / "klvk-backends.txt"
+    if not path.is_file():
+        raise ValueError("Missing klvk-backends.txt. Reconfigure and rebuild the player.")
+    backends = set(path.read_text().splitlines())
+    if not backends or not backends <= {"vulkan", "opengl"}:
+        raise ValueError(f"Invalid graphics backend list in {path}")
+    # Other games may still have binaries from a previous configuration.
+    actual = subprocess.check_output([player, "--built-apis"], text=True, timeout=20)
+    if set(json.loads(actual)) != backends:
+        raise ValueError(f"Graphics configuration changed. Rebuild {player.name} before packaging.")
+    return backends
+
+
+def graphics_loaders(backends):
+    # Graphics loaders are opened on demand, so readelf cannot list them.
+    loaders = {}
+    if "vulkan" in backends:
+        loaders["vulkan"] = "libvulkan.so.1"
+    if "opengl" in backends:
+        loaders["opengl_offscreen"] = "libEGL.so.1"
+        loaders["opengl_windowed"] = ["libGL.so.1", "libEGL.so.1"]
+    return loaders
+
+
+def install_notices(build, root, backends):
     cache = dict(re.findall(r"^(\w+):\w+=(.+)$", (build / "CMakeCache.txt").read_text(), re.M))
     repositories = Path(cache["YAE_CLONED_REPOSITORIES_DIR"])
     source = Path(cache["CMAKE_HOME_DIRECTORY"])
     cmake = (source / "CMakeLists.txt").read_text()
-    repos = set(re.findall(r"\$\{YAE_CLONED_REPOSITORIES_DIR\}/([\w.-]+/[\w.-]+/[\w.-]+)", cmake))
+    # YAE emits a separate conditional block for each optional checkout,
+    # even when the project has disabled the fetch.
+    repos = set()
+    for block in cmake.split("\n\n"):
+        guard = re.match(r"if\(KLVK_ENABLE_(VULKAN|OPENGL)\)", block.lstrip())
+        if guard and guard[1].lower() not in backends:
+            continue
+        repos.update(re.findall(r"\$\{YAE_CLONED_REPOSITORIES_DIR\}/([\w.-]+/[\w.-]+/[\w.-]+)", block))
     for name in sorted(repos):
         checkout = repositories / name
         for path in checkout.iterdir():
@@ -177,6 +209,7 @@ def package(slug, build, destination):
         raise ValueError(f"Output already exists: {destination}")
     destination.parent.mkdir(parents=True, exist_ok=True)
     source = build / "bin"
+    backends = built_backends(build, source / f"{slug}_player")
     with tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
         work = Path(temporary)
         root = work / "package"
@@ -186,20 +219,23 @@ def package(slug, build, destination):
         shutil.copy2(source / player.name, player)
         install_content(build, payload, slug)
         scene = payload / "content" / slug / "scene.json"
+        rendering = scene.with_name("rendering.json")
+        if rendering.is_file():
+            settings = json.loads(rendering.read_text(encoding="utf-8-sig"))
+            if not isinstance(settings, dict):
+                raise ValueError("Expected an object in rendering.json")
+            requested = settings.get("backend", "auto")
+            if not isinstance(requested, str) or (requested != "auto" and requested not in backends):
+                raise ValueError(f"rendering.json requests {requested}, but this player includes {sorted(backends)}")
         cli = source / f"{slug}_cli"
         subprocess.run([cli, "validate", "--project", scene], check=True)
         subprocess.run([cli, "asset", "validate", "--project", scene], check=True)
         needed = install_runtime(player, root, work)
-        install_notices(build, root)
+        install_notices(build, root, backends)
         launcher(root, slug)
         manifest = dict(version=1, target="linux-x86_64", entrypoint=slug, host_libraries=needed,
                         scene=scene.relative_to(root).as_posix(), files=inventory(root))
-        # Graphics loaders are opened on demand, so readelf cannot list them.
-        manifest["graphics_loaders"] = {
-            "vulkan": "libvulkan.so.1", "opengl_offscreen": "libEGL.so.1",
-            "opengl_windowed": ["libGL.so.1", "libEGL.so.1"],
-        }
-        rendering = scene.with_name("rendering.json")
+        manifest["graphics_loaders"] = graphics_loaders(backends)
         if rendering.is_file():
             manifest["rendering"] = rendering.relative_to(root).as_posix()
         (root / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
@@ -224,7 +260,7 @@ def main():
             verify(args.verify)
         else:
             package(args.game, args.build.resolve(), args.output.absolute())
-    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Package failed: {error}\n")
 
 

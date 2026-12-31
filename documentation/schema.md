@@ -107,3 +107,26 @@ schema.Migrate(1, [](nlohmann::json& fields)
 ```
 
 Each migration consumes one version and produces the next on a private copy. A missing step rejects the record. Saving emits the current version. Loading does not rewrite source files. Retain fixtures covering defaults, invalid input, previous versions and round trips. Run `yae run keke_scene_tests` from the engine root.
+
+## Review prefab conflicts
+
+When opening or reloading a conflicted scene, the editor shows each field with its original, inherited and local values. Choose **Keep local** or **Use inherited**. Use **Back** to reconsider a choice. **Resolve conflicts** updates the draft. Save and Play stay disabled until resolution. Undo can reopen the review until you save.
+
+For a headless review, start with the exact source revision returned by the first command. Put the choices in review order in `choices.json`, for example `{"version":1,"choices":[{"field":"ice/lens/glass.name","choice":"local"}]}`. The other choice is `"inherited"`. Copy each `field` string exactly as returned by `prefab conflicts`. Keke escapes literal dots and backslashes in names to distinguish them from field separators.
+
+```sh
+"$GAME" prefab conflicts --project "$SCENE" --json
+# Set REV to the reported revision and inspect the proposed changes.
+"$GAME" prefab resolve choices.json --project "$SCENE" --expect-revision "$REV" --dry-run --json
+# After reviewing the diff, commit against the same revision.
+"$GAME" prefab resolve choices.json --project "$SCENE" --expect-revision "$REV" --json
+```
+
+Resolving a variant can change which instance fields conflict. If the ordered list changes, inspect the returned fields and update the choices. A stale revision requires a fresh review. An invalid hierarchy or component combination cannot be saved. A missing source address still requires repairing the source document.
+
+## Edit one linked instance
+
+- Add local children using the full parent ID. They remain scene objects.
+- Move inherited children between inherited parents within the same top-level instance. The stored `parent` override uses relative addresses for both `base` and `value`. Keeping the world pose can create additional local transform overrides. Revert those separately or revert the entire object. Parent changes cannot be promoted to the definition.
+- Deleting a subtree in the editor removes its local objects and records inherited addresses in the instance's `removed` array. CLI `delete` accepts leaves only. Removing the root deletes the whole instance.
+- Select a surviving object and choose **Restore** beside the removed address, or use `{"op":"restore","object":"ice/lens/glass"}` in a scene edit. Restore parents first. Restore uses the current inherited values. Use Undo to recover deleted local edits and local descendants.

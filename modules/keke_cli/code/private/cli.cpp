@@ -1,12 +1,15 @@
+#include <fcntl.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <array>
 #include <cerrno>
 #include <clip/command.hpp>
 #include <iostream>
 #include <keke_assets/catalogue.hpp>
 #include <keke_cli/cli.hpp>
+#include <keke_scene/conflicts.hpp>
 #include <keke_scene/schema.hpp>
 #include <keke_scene_assets/resolver.hpp>
 #include <optional>
@@ -50,7 +53,7 @@ clip::Command Commands(std::string_view slug)
                 Leaf(
                     "apply",
                     R"(Apply a JSON document like {"version":1,"operations":[{"op":"set_field","object":"player","field":"speed","value":3}]}.
-Other operations use object plus create (name, optional parent), delete (leaf only), reparent (parent, optional keep_world), instantiate (prefab, optional parent), revert or apply_override (optional field), or unpack.
+Other operations use object plus create (name, optional parent), delete (leaf only), restore (full removed prefab object ID), reparent (parent, optional keep_world), instantiate (prefab, optional parent), revert or apply_override (optional field), or unpack.
 Use add_component or remove_component with type, then set_field with components.TYPE.FIELD.
 Use schema describe Object for fields. Supply --dry-run or --expect-revision.)")
                     .Positional("FILE")
@@ -71,7 +74,16 @@ Use schema describe Object for fields. Supply --dry-run or --expect-revision.)")
                             .Positional("PATH")
                             .Option("--expect-revision", "REV", "Required revision from asset list")));
     root.AddCommand(
-        clip::Command("prefab", "Inspect prefab definitions in the loaded scene")
+        clip::Command("prefab", "Inspect prefab definitions and resolve conflicts")
+            .AddCommand(Leaf("conflicts", "List conflicting fields in review order and report the source revision"))
+            .AddCommand(
+                Leaf(
+                    "resolve",
+                    R"(Resolve each field in order using a JSON file like {"version":1,"choices":[{"field":"ice/lens/glass.name","choice":"local"}]}.
+Choose local or inherited for every conflict. Review any newly exposed fields before retrying.)")
+                    .Positional("FILE")
+                    .Option("--expect-revision", "REV", "Required revision from prefab conflicts")
+                    .Flag("--dry-run", "Preview resolution without writing"))
             .AddCommand(Leaf("list", "List prefab names"))
             .AddCommand(Leaf("inspect", "Inspect a prefab definition").Positional("ID"))
             .AddCommand(Leaf("validate", "Validate a prefab in the scene").Positional("ID")));
@@ -119,7 +131,8 @@ fs::path ScenePath(const clip::Result& args, std::string_view slug)
                 break;
             }
     }
-    const bool write = ((args.command == "apply" || args.command == "migrate-assets") && !args.Contains("--dry-run")) ||
+    const bool write = ((args.command == "apply" || args.command == "migrate-assets" || args.command == "resolve") &&
+                        !args.Contains("--dry-run")) ||
                        args.command == "import" || args.command == "move";
     if (write && fs::weakly_canonical(path.parent_path()) == fs::weakly_canonical(staged.parent_path()))
         throw clip::ParseError("Staged scenes are read-only. Specify --project with a source scene.");
@@ -175,17 +188,52 @@ Json Capture(
     {
         if (result) throw std::system_error(result, std::generic_category(), "Cannot launch player");
     };
+    // Only the sibling player knows its compiled backends and effective project
+    // settings. Include its error in the CLI diagnostic without probing twice.
+    std::array<char, 4096> buffer;
+    std::string diagnostic;
+    diagnostic.reserve(2 * buffer.size());
     check(posix_spawn_file_actions_init(&actions));
+    int channel[2];
+    if (pipe2(channel, O_CLOEXEC) != 0)
+    {
+        const int error = errno;
+        posix_spawn_file_actions_destroy(&actions);
+        throw std::system_error(error, std::generic_category(), "Cannot read player diagnostics");
+    }
     int result = posix_spawn_file_actions_adddup2(&actions, STDERR_FILENO, STDOUT_FILENO);
+    if (!result) result = posix_spawn_file_actions_adddup2(&actions, channel[1], STDERR_FILENO);
     pid_t pid{};
     if (!result) result = posix_spawn(&pid, player.c_str(), &actions, nullptr, argv.data(), environ);
     posix_spawn_file_actions_destroy(&actions);
+    close(channel[1]);
+    // Drain before waiting, retaining only the tail of potentially large driver logs.
+    while (!result)
+    {
+        const auto count = read(channel[0], buffer.data(), buffer.size());
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) break;
+        diagnostic.append(buffer.data(), static_cast<std::size_t>(count));
+        if (diagnostic.size() > buffer.size())
+        {
+            const auto excess = diagnostic.size() - buffer.size();
+            std::cerr.write(diagnostic.data(), static_cast<std::streamsize>(excess));
+            diagnostic.erase(0, excess);
+        }
+    }
+    close(channel[0]);
     check(result);
     int status{};
     while (waitpid(pid, &status, 0) < 0)
         if (errno != EINTR) throw std::system_error(errno, std::generic_category(), "Cannot wait for player");
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0 || !fs::is_regular_file(output) || !fs::file_size(output))
-        throw std::system_error(std::make_error_code(std::errc::io_error), "Offscreen capture failed");
+    {
+        while (!diagnostic.empty() && (diagnostic.back() == '\n' || diagnostic.back() == '\r')) diagnostic.pop_back();
+        throw std::system_error(
+            std::make_error_code(std::errc::io_error),
+            diagnostic.empty() ? "Offscreen capture failed" : "Offscreen capture failed: " + diagnostic);
+    }
+    std::cerr << diagnostic;
     return {{"output", output.string()}, {"frame", ticks}, {"seed", seed}};
 }
 
@@ -264,6 +312,59 @@ void CheckVisualFiles(const Scene& scene, const fs::path& file)
     (void)ResolveVisualAssets(scene, file.parent_path());
 }
 
+Json ConflictCommand(const fs::path& path, const clip::Result& args, Json& result)
+{
+    const bool resolve = args.command == "resolve";
+    const auto expected = args.Get("--expect-revision");
+    Json choices;
+    std::vector<bool> keep_local;
+    if (resolve)
+    {
+        if (!expected || expected->empty()) throw clip::ParseError("Supply --expect-revision from prefab conflicts");
+        auto request = ReadJsonFile(*args.Get("FILE"));
+        cli::CheckKeys(request, {"version", "choices"});
+        if (!request.at("version").is_number_integer() || request.at("version") != 1)
+            throw std::invalid_argument("Expected resolution version 1");
+        choices = std::move(request.at("choices"));
+        if (!choices.is_array()) throw std::invalid_argument("Expected an array of conflict choices");
+        for (const auto& item : choices)
+        {
+            cli::CheckKeys(item, {"field", "choice"});
+            const auto& choice = item.at("choice");
+            if (choice != "local" && choice != "inherited")
+                throw std::invalid_argument("Choose local or inherited for each conflict");
+            keep_local.push_back(choice == "local");
+        }
+    }
+
+    PrefabReview review;
+    Json changes;
+    {
+        DirectoryLock reader(path.parent_path(), DirectoryLock::Access::Read);
+        review = ReviewPrefabs(path, keep_local, expected.value_or(""));
+        result["revision"] = review.revision;
+        auto conflicts = Json::array();
+        for (const auto& item : review.conflicts)
+            conflicts.push_back(
+                {{"field", item.field}, {"base", item.base}, {"inherited", item.inherited}, {"local", item.local}});
+        if (!resolve) return conflicts;
+        result["data"] = std::move(conflicts);
+        if (review.conflicts.empty()) throw std::invalid_argument("No prefab conflicts to resolve");
+        if (choices.size() != review.conflicts.size())
+            throw std::invalid_argument("Supply exactly one choice per conflict in review order");
+        for (std::size_t i = 0; i < choices.size(); ++i)
+            if (choices[i].at("field") != review.conflicts[i].field)
+                throw std::invalid_argument("Expected a choice for " + review.conflicts[i].field);
+        changes = Json::diff(ReadJsonFile(path), SceneDocument(review.scene.value()));
+    }
+    Validate(review.scene.value());
+    CheckVisualFiles(review.scene.value(), path);
+    CreateGame(review.scene.value(), 1, GameMode::Preview);
+    const bool preview = args.Contains("--dry-run");
+    if (!preview) result["revision"] = SaveProjectScene(path, review.scene.value(), review.revision);
+    return {{"dry_run", preview}, {"diff", changes}};
+}
+
 Json Execute(std::string_view slug, const clip::Result& args, Json& result)
 {
     const auto& group = args.path.at(0);
@@ -285,6 +386,8 @@ Json Execute(std::string_view slug, const clip::Result& args, Json& result)
     const auto path = ScenePath(args, slug);
     result["source"] = path.string();
     if (group == "asset") return AssetCommand(path, args, result);
+    if (group == "prefab" && (args.command == "conflicts" || args.command == "resolve"))
+        return ConflictCommand(path, args, result);
     auto scene = LoadScene(path);
     auto revision = Revision(scene);
     result["revision"] = revision;
@@ -381,7 +484,10 @@ int RunCli(int argc, char** argv, std::string_view slug)
         if (machine)
             std::cout << result.dump(-1, ' ', false, Json::error_handler_t::replace) << '\n';
         else
+        {
             std::cerr << code << " - " << message << '\n';
+            if (!result["data"].is_null()) std::cerr << result["data"].dump(2) << '\n';
+        }
         return status;
     };
     try

@@ -134,6 +134,12 @@ private:
     }
     void Preview()
     {
+        if (editor_->HasPrefabConflicts())
+        {
+            preview_version_.reset();
+            preview_.reset();
+            return;
+        }
         const bool changed = preview_version_ != editor_->Version();
         if (!changed && (!preview_ || !editor_->CameraChanged())) return;
         try

@@ -9,6 +9,7 @@
 #include <klvk/events/event_listener.hpp>
 #include <klvk/events/window_events.hpp>
 #include <klvk/platform/os/os.hpp>
+#include <klvk/rhi/backends.hpp>
 #include <klvk/run_config.hpp>
 #include <klvk/window.hpp>
 #include <nlohmann/json.hpp>
@@ -29,12 +30,23 @@ int Application::Launch(int argc, char** argv, std::string_view slug)
                     .Option("--snapshot", "FILE", "Play a saved snapshot")
                     .Option("--asset-root", "DIR", "Scene assets for a detached snapshot")
                     .Option("--selection", "ID", "Restore editor selection")
-                    .Option("--seed", "N", "Simulation seed");
+                    .Option("--seed", "N", "Simulation seed")
+                    .Flag(
+                        "--built-apis",
+                        "List the graphics APIs compiled into this executable as JSON without opening a device");
             });
         if (args.help.empty())
         {
             report_project_error = args.graphics_json;
             auto& cli = args.application_arguments;
+            if (cli.Contains("--built-apis"))
+            {
+                auto apis = nlohmann::json::array();
+                for (auto backend : {klvk::rhi::Backend::Vulkan, klvk::rhi::Backend::OpenGL})
+                    if (IsBackendBuilt(backend)) apis.push_back(Name(backend));
+                std::cout << apis.dump() << '\n';
+                return 0;
+            }
             scene_ = std::filesystem::path(slug) / "scene.json";
             bool supplied = false;
             for (auto name : {"--scene", "--project", "--snapshot"})

@@ -153,7 +153,119 @@ def prefabs(bin_dir, temp):
     conflict = run(cli, *apply, "--dry-run", status=3)
     if scene.read_bytes() != before or "ice/lens/glass.properties.azure" not in str(conflict["diagnostics"]):
         raise AssertionError(conflict)
-    print("Prefab operations passed")
+    doc["prefabs"]["Lens"]["objects"][0]["name"] = "Bronze lens"
+    scene.write_text(json.dumps(doc))
+    before = scene.read_bytes()
+    conflicts = ("prefab", "conflicts", "--project", scene)
+    resolve = ("prefab", "resolve", request, "--project", scene)
+    review = run(cli, *conflicts)
+    fields = {item["field"]: item for item in review["data"]}
+    azure = occurrence + ".properties.azure"
+    if set(fields) != {azure, occurrence + ".name"} or len(review["data"]) != 2:
+        raise AssertionError(review)
+    if [json.loads(fields[azure][key]) for key in ("base", "inherited", "local")] != [0, 2, 1]:
+        raise AssertionError(fields)
+    choices = [{"field": item["field"], "choice": "local" if item["field"] == azure else "inherited"}
+               for item in review["data"]]
+    commit = (*resolve, "--expect-revision", review["revision"])
+    for invalid in (choices[:1], choices[::-1], [*choices, choices[0]], [{"choice": "unknown", "field": azure}]):
+        request.write_text(json.dumps({"version": 1, "choices": invalid}))
+        run(cli, *commit, status=3)
+    request.write_text(json.dumps({"version": 1, "choices": choices}))
+    run(cli, *resolve, status=2)
+    for invalid in ({"visual": {"kind": "sprite", "asset": "missing.ppm"}}, {"enabled": False}):
+        broken = json.loads(before)
+        next(obj for obj in broken["objects"] if obj["id"] == "player").update(invalid)
+        scene.write_text(json.dumps(broken))
+        rejected = scene.read_bytes()
+        revision = run(cli, *conflicts)["revision"]
+        run(cli, *commit, status=4)
+        run(cli, *resolve, "--expect-revision", revision, status=3)
+        if scene.read_bytes() != rejected:
+            raise AssertionError("Invalid resolution changed the source")
+    scene.write_bytes(before)
+    preview = run(cli, *commit, "--dry-run")
+    if not preview["data"]["diff"] or scene.read_bytes() != before:
+        raise AssertionError("Invalid or mutating resolution preview")
+    saved = run(cli, *commit)
+    if saved["data"]["diff"] != preview["data"]["diff"] or run(cli, *conflicts)["data"]:
+        raise AssertionError("Resolution did not match the preview")
+    run(cli, *commit, status=4)
+    objects = lenses()
+    if objects[occurrence]["properties"] != {"azure": 1, "intensity": 2} or objects[sibling]["properties"]["azure"] != 2:
+        raise AssertionError("Resolution changed the wrong occurrence")
+    if any(objects[key]["name"] != "Bronze lens" for key in (occurrence, sibling)):
+        raise AssertionError("Failed to inherit the name")
+    # Keeping a changed base can reveal a second decision on one of its instances.
+    nested = doc["prefabs"]["Lantern"]["instances"][0]
+    nested["overrides"] = {"glass": {"name": {"base": "Amber lens", "value": "Neutral lens"}}}
+    ice = next(item for item in doc["instances"] if item["id"] == "ice")
+    ice["overrides"]["lens/glass"] = {"name": {"base": "Bronze lens", "value": "Azure lens"}}
+    scene.write_text(json.dumps(doc))
+    before = scene.read_bytes()
+    review = run(cli, *conflicts)
+    if len(review["data"]) != 1:
+        raise AssertionError(review)
+    commit = (*resolve, "--expect-revision", review["revision"])
+    choices = [{"field": review["data"][0]["field"], "choice": "local"}]
+    request.write_text(json.dumps({"version": 1, "choices": choices}))
+    expanded = run(cli, *commit, status=3)
+    if scene.read_bytes() != before or expanded["data"][1]["field"] != occurrence + ".name":
+        raise AssertionError("Newly exposed conflict was not presented for review")
+    choices.append({"field": occurrence + ".name", "choice": "local"})
+    request.write_text(json.dumps({"version": 1, "choices": choices}))
+    run(cli, *commit)
+    objects = lenses()
+    if objects[occurrence]["name"] != "Azure lens" or objects[sibling]["name"] != "Neutral lens":
+        raise AssertionError("Nested prefab resolution lost a local decision")
+    print("Prefab operations and conflict resolution passed")
+
+
+def prefab_structure(bin_dir, temp):
+    cli = bin_dir / "keke_lantern_vault_example_cli"
+    scene = temp / "scene.json"
+    request = temp / "changes.json"
+    source = EXAMPLES / "keke_lantern_vault_example/content/keke_lantern_vault_example/scene.json"
+    doc = json.loads(source.read_text())
+    doc["prefabs"]["Lantern"]["objects"].append({"id": "bracket", "name": "Bracket", "parent": "case"})
+    scene.write_text(json.dumps(doc))
+    target, sibling = "river/lens/glass", "ice/lens/glass"
+
+    def inspect():
+        return {obj["id"]: obj for obj in run(cli, "scene", "inspect", "--project", scene)["data"]["objects"]}
+
+    initial = inspect()
+
+    def edit(*operations, status=0):
+        request.write_text(json.dumps({"version": 1, "operations": operations}))
+        command = ("scene", "apply", request, "--project", scene)
+        before = scene.read_bytes()
+        preview = run(cli, *command, "--dry-run", status=status)
+        if scene.read_bytes() != before:
+            raise AssertionError("Structural preview changed the source")
+        if status:
+            return
+        saved = run(cli, *command, "--expect-revision", preview["revision"])
+        if saved["data"]["diff"] != preview["data"]["diff"] or not saved["data"]["diff"]:
+            raise AssertionError("Structural edit did not match the preview")
+        objects = inspect()
+        if objects[sibling] != initial[sibling]:
+            raise AssertionError("Structural edit leaked to a sibling")
+        return objects
+
+    restore = {"op": "restore", "object": target}
+    edit(restore, status=3)
+    edit({"op": "delete", "object": "river/case"}, status=3)
+    if target in edit({"op": "delete", "object": target}):
+        raise AssertionError("Deleted occurrence returned on load")
+    if edit(restore)[target] != initial[target]:
+        raise AssertionError("Restored object differs from its definition")
+    edit({"op": "reparent", "object": target, "parent": "ice/bracket"}, status=3)
+    objects = edit({"op": "create", "object": "mount", "name": "Mount", "parent": "river/case"},
+                   {"op": "reparent", "object": target, "parent": "river/bracket", "keep_world": False})
+    if objects[target]["parent"] != "river/bracket" or objects["mount"]["parent"] != "river/case":
+        raise AssertionError("Local hierarchy did not survive reload")
+    print("Prefab structural operations passed")
 
 
 def assets(bin_dir, temp):
@@ -317,6 +429,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="keke-cli-") as folder:
         transactions(bin_dir, Path(folder))
         prefabs(bin_dir, Path(folder))
+        prefab_structure(bin_dir, Path(folder))
         assets(bin_dir, Path(folder))
         migrate_assets(bin_dir, Path(folder))
 
