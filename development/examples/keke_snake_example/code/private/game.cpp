@@ -258,7 +258,11 @@ private:
         return digits.substr((time - 1) / ticksPerSecond, 1);
     }
 
-    int Period() const { return std::max(3, interval - state.score / 3); }
+    int Period() const
+    {
+        const int leader = Count() == 1 ? riders[0].score : std::max(riders[0].score, riders[1].score);
+        return interval - std::min(interval / 3, leader / 10);
+    }
     void Reset()
     {
         board = grids[grid];
