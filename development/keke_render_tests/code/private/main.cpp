@@ -1,3 +1,4 @@
+#include <array>
 #include <clip/command.hpp>
 #include <edt/functional/on_scope_leave.hpp>
 #include <iostream>
@@ -7,7 +8,9 @@
 #include <klvk/application.hpp>
 #include <klvk/filesystem/filesystem.hpp>
 #include <klvk/image/image_decoder.hpp>
+#include <klvk/rhi/vertex_stream.hpp>
 #include <klvk_rhi/policy.hpp>
+#include <optional>
 #include <random>
 #include <stdexcept>
 
@@ -84,10 +87,20 @@ private:
     {
         klvk::Application::Initialize();
         renderer_ = std::make_unique<Renderer>(*this, content_);
+        graphics_.emplace(*this);
+        stream_.emplace(*graphics_);
     }
 
     void Tick() override
     {
+        const auto slot = GetFrameInFlightIndex();
+        std::array<std::byte, 2048> bytes{};
+        const auto& first = stream_->Upload(std::span{bytes}.first(32));
+        const auto& second = stream_->Upload(std::span{bytes}.first(warmed_[slot] ? 32u : bytes.size()));
+        Require(
+            &first != &second && first.Size() >= 32 && second.Size() >= bytes.size(),
+            "Concurrent uploads lost storage or capacity");
+        warmed_[slot] = true;
         Frame frame{};
         frame.boxes.push_back({{0, 0, 0}, {3, 3, 3}, {0, 1, 1, 1}, 0.4f});
         frame.boxes.push_back({{4, 0, 0}, {3, 3, 3}, {1, 0, 0, 1}, 0.f, {}, "panel.obj"});
@@ -119,8 +132,14 @@ private:
         }
         frame.boxes[0].color = {1, 0, 1, 1};
         renderer_->Draw(frame, {630, 100}, {300, 200});
+        Frame inset;
+        inset.sprites.push_back({{640, 360}, {1280, 720}, {1, 1, 0, 1}});
+        renderer_->Draw(inset, {4.75f, 4.75f}, {12, 12});
     }
 
+    std::optional<klvk::rhi::Graphics> graphics_;
+    std::optional<klvk::rhi::VertexStream> stream_;
+    std::array<bool, kFramesInFlight> warmed_{};
     u32 tick_ = 0;
     fs::path content_;
     std::unique_ptr<Renderer> renderer_;
@@ -170,6 +189,11 @@ void ExerciseRenderer(klvk::rhi::Backend backend, const fs::path& output)
         const auto* channels = image->pixels.data() + 4 * (pixel.y() * image->size.x() + pixel.x());
         return std::array{channels[0] > 65, channels[1] > 65, channels[2] > 65};
     };
+    const std::array yellow{true, true, false};
+    Require(
+        sample({5, 5}) == yellow && sample({16, 16}) == yellow && sample({4, 4}) != yellow &&
+            sample({17, 17}) != yellow,
+        "Fractional viewport misaligned");
     Require(sample({95, 125}) == std::array{true, false, false}, "Wrong first batch");
     Require(sample({170, 125}) == std::array{false, false, true}, "Wrong PPM texture");
     Require(sample({240, 125}) == std::array{false, true, false}, "Wrong last batch");

@@ -299,6 +299,42 @@ struct Fault final : Component
     void OnDisable() override { throw std::runtime_error("teardown error"); }
 };
 
+void TestBatchedRemoval()
+{
+    struct RetireSibling final : Component
+    {
+        GameObjectHandle target;
+        void OnStop() override
+        {
+            if (auto* sibling = Owner().GetWorld().Find(target)) sibling->Destroy();
+        }
+    };
+    std::string events;
+    World world;
+    auto& root = world.CreateObject("Root");
+    std::vector<GameObjectHandle> handles;
+    for (auto name : {"A", "B", "C", "D", "E", "F"})
+    {
+        auto& child = root.CreateChild(name);
+        handles.push_back(child.Handle());
+        child.AddComponent<Probe>(events);
+        if (child.Name() == "D") child.AddComponent<RetireSibling>().target = handles.front();
+    }
+    world.Start();
+    events.clear();
+    world.Defer(
+        [&](World& current)
+        {
+            for (auto index : {1u, 3u, 5u}) current.Find(handles[index])->Destroy();
+        });
+    world.Tick();
+    Check(events.ends_with("B<B-D<D-F<F-A<A-"));
+    Check(
+        root.Children().size() == 2 && root.Children().front()->Name() == "C" && root.Children().back()->Name() == "E");
+    for (auto index : {0u, 1u, 3u, 5u}) Check(!world.Find(handles[index]));
+    for (auto index : {2u, 4u}) Check(world.Find(handles[index])->Parent() == &root);
+}
+
 void TestFaults()
 {
     std::string events;
@@ -329,6 +365,24 @@ void TestFaults()
         error = e.what();
     }
     Check(error.contains("tick 1") && error.contains("unavailable"));
+
+    World direct;
+    auto& doomed = direct.CreateObject("Doomed");
+    doomed.AddComponent<Fault>();
+    const auto old = doomed.Handle();
+    direct.Start();
+    error.clear();
+    try
+    {
+        doomed.Destroy();
+    }
+    catch (const std::runtime_error& e)
+    {
+        error = e.what();
+    }
+    Check(error.contains("teardown error") && direct.Roots().empty());
+    auto& replacement = direct.CreateObject("Replacement");
+    Check(!direct.Find(old) && direct.Find(replacement.Handle()) == &replacement);
     Check(world.Roots().empty() && events == "A+A>A.A<A-");
 }
 }  // namespace
@@ -344,6 +398,7 @@ int main()
         TestHandles();
         TestDeferred();
         TestLiveComponentChanges();
+        TestBatchedRemoval();
         TestFaults();
         std::cout << "World tests passed\n";
         return 0;

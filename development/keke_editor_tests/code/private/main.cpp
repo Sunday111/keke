@@ -107,22 +107,30 @@ void Test()
     RegisterComponentSchema(ComponentSchema<LampSettings>("LampSettings").Field<&LampSettings::lit>("lit", "Lit"));
     Driver d;
     auto& editor = d.editor;
-    auto revision = Revision(editor.draft);
+    auto revision = Revision(editor.Draft());
     auto version = editor.Version();
     d.Draw();
     Check(!editor.IsDirty() && editor.Version() == version, "Idle updates changed scene");
     Check(std::abs(editor.extent.x() / editor.extent.y() - 16.f / 9) < .0001f, "Sprite viewport aspect");
     d.Drag(d.At("lamp.ppm"), editor.origin + editor.extent * .5f);
-    auto& placed = editor.draft.objects.back();
+    auto& placed = editor.Draft().objects.back();
     Check(
         placed.visual && placed.visual->asset == "lamp.ppm" && placed.position.SquaredLength() < .0001f,
         "Drop texture at viewport centre");
+    Frame preview;
+    editor.AppendDraftVisuals(preview);
+    Check(
+        preview.sprites.size() == 1 && (preview.sprites.front().center - V2{640, 360}).Length() < 1.f,
+        "Dropped sprite preview");
     d.Click("Undo");
-    Check(editor.draft.objects.size() == 2 && !editor.IsDirty(), "Undo texture drop");
+    Check(editor.Draft().objects.size() == 2 && !editor.IsDirty(), "Undo texture drop");
+    Frame restored;
+    editor.AppendDraftVisuals(restored);
+    Check(restored.sprites.empty(), "Undo retained a stale sprite");
     d.Click("+ Sprite");
-    Check(editor.draft.objects.front().visual.has_value(), "Add sprite");
+    Check(editor.Draft().objects.front().visual.has_value(), "Add sprite");
     d.Click("Undo");
-    Check(!editor.draft.objects.front().visual, "Undo visual");
+    Check(!editor.Draft().objects.front().visual, "Undo visual");
     d.Click("Local rotation and scale");
     d.Draw();
     const auto start = d.At("Rotate Y (rad)");
@@ -131,23 +139,25 @@ void Test()
     d.Draw();
     d.ui.Move(start + V2{170, 0});
     d.Draw();
-    const auto turned = editor.draft.objects.front().LocalFrame().x;
+    const auto turned = editor.Draft().objects.front().LocalFrame().x;
     d.Draw();
     Check(
-        turned.x() < 0 && (editor.draft.objects.front().LocalFrame().x - turned).Length() < 1.e-5f,
+        turned.x() < 0 && (editor.Draft().objects.front().LocalFrame().x - turned).Length() < 1.e-5f,
         "Pitch jumped while dragging");
     d.ui.Keyboard(kiki::Key::Escape, true);
     d.Draw();
     d.ui.Mouse(kiki::ButtonId::Left, false);
     d.ui.Keyboard(kiki::Key::Escape, false);
     d.Draw();
-    Check(!editor.IsDirty() && Revision(editor.draft) == revision, "Cancel rotation");
+    Check(!editor.IsDirty() && Revision(editor.Draft()) == revision, "Cancel rotation");
     d.Click("Local rotation and scale");
     d.Click("Add component");
     d.Click("LampSettings");
-    Check(editor.draft.objects.front().components.contains("LampSettings"), "Attach registered component");
+    Check(editor.Draft().objects.front().components.contains("LampSettings"), "Attach registered component");
     d.Click("Lit");
-    Check(!ComponentFields(editor.draft.objects.front()).at("LampSettings").at("lit").get<bool>(), "Typed field edit");
+    Check(
+        !ComponentFields(editor.Draft().objects.front()).at("LampSettings").at("lit").get<bool>(),
+        "Typed field edit");
     d.Click("Undo");
     d.Click("Undo");
     Check(!editor.IsDirty(), "Undo component edits");
@@ -155,7 +165,7 @@ void Test()
     auto speed = d.At("Speed");
     d.Drag(speed, speed + V2{40, 0});
     Check(
-        editor.IsDirty() && editor.draft.objects.front().speed > 2.99f && editor.Version() > version,
+        editor.IsDirty() && editor.Draft().objects.front().speed > 2.99f && editor.Version() > version,
         "Missing draft edit");
     Check(Revision(LoadScene(d.fixture.file)) == revision, "Inspector modified disk");
     Check(d.Click("Play") == Action::Play, "Play");
@@ -165,24 +175,24 @@ void Test()
     Check(d.Click("Stop", true) == Action::Stop, "Stop");
     Check(d.Click("Run player") == Action::RunPlayer, "Run player");
     d.Click("Undo");
-    Check(!editor.IsDirty() && revision == Revision(editor.draft), "Drag must form one undo step across Play");
+    Check(!editor.IsDirty() && revision == Revision(editor.Draft()), "Drag must form one undo step across Play");
     d.Click("Redo");
     d.Click("Save");
     Check(!editor.IsDirty() && LoadScene(d.fixture.file).objects.front().speed > 2.99f, "Save draft");
     d.Drag(d.At("Lamp"), d.At("Workshop"));
     Check(
-        editor.draft.objects.at(1).parent.empty() && editor.draft.objects.at(1).position.x() > 2.99f,
+        editor.Draft().objects.at(1).parent.empty() && editor.Draft().objects.at(1).position.x() > 2.99f,
         "Keep world on reparent");
     d.Click("Undo");
-    Check(!editor.IsDirty() && editor.draft.objects.at(1).parent == "room", "Undo parent");
+    Check(!editor.IsDirty() && editor.Draft().objects.at(1).parent == "room", "Undo parent");
     V2 lamp = editor.origin + editor.extent * V2{11.f / 16, 3.5f / 9};
     d.Drag(lamp, lamp + V2{50, 0}, true);
     Check(!editor.IsDirty(), "Escape must cancel viewport drag");
     d.Drag(lamp, lamp + V2{50, 0});
-    Check(editor.IsDirty() && editor.draft.objects.at(1).position.x() > 1.1f, "Viewport picking and drag");
+    Check(editor.IsDirty() && editor.Draft().objects.at(1).position.x() > 1.1f, "Viewport picking and drag");
     d.Click("Undo");
     d.Click("+ Root");
-    Check(editor.draft.objects.size() == 3, "Add root");
+    Check(editor.Draft().objects.size() == 3, "Add root");
     d.Click("Close");
     Check(d.ui.HasModal(), "Unsaved close prompt");
     d.Click("Cancel");
@@ -202,7 +212,7 @@ void Test()
     d.Click("Open scene");
     Check(d.ui.HasModal(), "Switching scene must prompt for unsaved changes");
     d.Click("Discard");
-    Check(!editor.IsDirty() && editor.draft.name == "Gallery", "Open alternate scene");
+    Check(!editor.IsDirty() && editor.Draft().name == "Gallery", "Open alternate scene");
     auto width = editor.extent.x();
     d.Drag(d.At("Inspector"), d.At("Hierarchy"));
     Check(editor.extent.x() > width, "Dock layout did not collapse empty region");
@@ -222,7 +232,7 @@ void TestPrefabInspector()
     d.Click("Reload");
     d.editor.Select("left/lens");
     d.Click("Local overrides");
-    auto& scene = d.editor.draft;
+    auto& scene = d.editor.Draft();
     d.Click("Name");
     auto press = [&](kiki::Key key)
     {

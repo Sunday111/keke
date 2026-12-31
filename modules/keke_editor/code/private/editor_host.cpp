@@ -87,7 +87,7 @@ private:
                     selected);
             });
         if (configure_) configure_(*editor_);
-        GetWindow().SetTitle(("Keke  /  " + editor_->draft.name).c_str());
+        GetWindow().SetTitle(("Keke  /  " + editor_->Draft().name).c_str());
     }
     void SelectProjectSettings()
     {
@@ -142,11 +142,11 @@ private:
             {
                 preview_version_ = editor_->Version();
                 preview_.reset();
-                Validate(editor_->draft);
-                preview_ = CreateGame(editor_->draft, seed_, GameMode::Preview);
+                Validate(editor_->Draft());
+                preview_ = CreateGame(editor_->Draft(), seed_, GameMode::Preview);
             }
             Extract(*preview_);
-            AppendVisuals(frame_, editor_->draft, editor_->ScenePath().parent_path());
+            editor_->AppendDraftVisuals(frame_);
             editor_->PrepareView(frame_);
             error_.clear();
         }
@@ -232,7 +232,7 @@ private:
             case Action::RunPlayer:
                 child_.Launch(
                     GetExecutableDir() / player_name_,
-                    editor.draft,
+                    editor.Draft(),
                     seed_,
                     editor.ScenePath().parent_path(),
                     GetBackend(),
@@ -242,7 +242,7 @@ private:
             case Action::Play:
                 preview_.reset();
                 asset_root_ = editor.ScenePath().parent_path();
-                Start(editor.draft);
+                Start(editor.Draft());
                 paused_ = false;
                 preview_version_.reset();
                 break;
