@@ -44,7 +44,7 @@ execute_process(
             --plan-entry "manifest\tcontent/drift_orchard_copy_files.manifest"
             --plan-entry "source\t${CMAKE_CURRENT_SOURCE_DIR}/development/examples/drift_orchard/content"
             --plan-entry "manifest\tcontent/keke_klvk_copy_files.manifest"
-            --plan-entry "source\t${CMAKE_CURRENT_SOURCE_DIR}/desktop/modules/keke_klvk/content"
+            --plan-entry "source\t${CMAKE_CURRENT_SOURCE_DIR}/modules/keke_klvk/content"
             --plan-entry "manifest\tcontent/klvk_compute_shader_example_copy_files.manifest"
             --plan-entry "source\t${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/compute_shader/content"
             --plan-entry "manifest\tcontent/klvk_copy_files.manifest"
@@ -100,23 +100,17 @@ add_custom_target(yae_reconcile_staging ALL
 set(YAE_edt_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/edt/main/modules/edt)
 add_subdirectory(${YAE_edt_SOURCES} yae_modules/Sunday111/edt/main/modules/edt SYSTEM)
 
-set(YAE_keke_game_SOURCES runtime/modules/keke_game)
-add_subdirectory(${YAE_keke_game_SOURCES} yae_modules/runtime/modules/keke_game SYSTEM)
+set(YAE_keke_game_SOURCES modules/keke_game)
+add_subdirectory(${YAE_keke_game_SOURCES} yae_modules/modules/keke_game SYSTEM)
 
-set(YAE_keke_import_SOURCES runtime/modules/keke_import)
-add_subdirectory(${YAE_keke_import_SOURCES} yae_modules/runtime/modules/keke_import SYSTEM)
+set(YAE_keke_world_SOURCES modules/keke_world)
+add_subdirectory(${YAE_keke_world_SOURCES} yae_modules/modules/keke_world SYSTEM)
 
-set(YAE_keke_world_SOURCES runtime/modules/keke_world)
-add_subdirectory(${YAE_keke_world_SOURCES} yae_modules/runtime/modules/keke_world SYSTEM)
+set(YAE_keke_spatial_SOURCES modules/keke_spatial)
+add_subdirectory(${YAE_keke_spatial_SOURCES} yae_modules/modules/keke_spatial SYSTEM)
 
-set(YAE_keke_spatial_SOURCES runtime/modules/keke_spatial)
-add_subdirectory(${YAE_keke_spatial_SOURCES} yae_modules/runtime/modules/keke_spatial SYSTEM)
-
-set(YAE_keke_spatial_2d_SOURCES runtime/modules/keke_spatial_2d)
-add_subdirectory(${YAE_keke_spatial_2d_SOURCES} yae_modules/runtime/modules/keke_spatial_2d SYSTEM)
-
-set(YAE_keke_spatial_3d_SOURCES runtime/modules/keke_spatial_3d)
-add_subdirectory(${YAE_keke_spatial_3d_SOURCES} yae_modules/runtime/modules/keke_spatial_3d SYSTEM)
+set(YAE_keke_spatial_2d_SOURCES modules/keke_spatial_2d)
+add_subdirectory(${YAE_keke_spatial_2d_SOURCES} yae_modules/modules/keke_spatial_2d SYSTEM)
 
 set(YAE_drift_orchard_SOURCES development/examples/drift_orchard)
 add_subdirectory(${YAE_drift_orchard_SOURCES} yae_modules/development/examples/drift_orchard SYSTEM)
@@ -125,11 +119,14 @@ add_subdirectory(${YAE_drift_orchard_SOURCES} yae_modules/development/examples/d
 set(YAE_nlohmann_json_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/nlohmann/json/develop)
 add_subdirectory(${YAE_nlohmann_json_SOURCES} yae_modules/nlohmann/json/develop SYSTEM)
 
-set(YAE_keke_scene_SOURCES authoring/modules/keke_scene)
-add_subdirectory(${YAE_keke_scene_SOURCES} yae_modules/authoring/modules/keke_scene SYSTEM)
+set(YAE_keke_scene_SOURCES modules/keke_scene)
+add_subdirectory(${YAE_keke_scene_SOURCES} yae_modules/modules/keke_scene SYSTEM)
 
 set(YAE_clip_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/clip/main/modules/clip)
 add_subdirectory(${YAE_clip_SOURCES} yae_modules/Sunday111/clip/main/modules/clip SYSTEM)
+
+set(YAE_keke_import_SOURCES modules/keke_import)
+add_subdirectory(${YAE_keke_import_SOURCES} yae_modules/modules/keke_import SYSTEM)
 
 # https://github.com/madler/zlib v1.3.2
 set(YAE_zlib_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/madler/zlib/v1.3.2)
@@ -143,11 +140,11 @@ include(${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/dependencies/zlib_tar
 set(YAE_klvk_image_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/image)
 add_subdirectory(${YAE_klvk_image_SOURCES} yae_modules/Sunday111/klvk/main/image SYSTEM)
 
-set(YAE_keke_assets_SOURCES authoring/modules/keke_assets)
-add_subdirectory(${YAE_keke_assets_SOURCES} yae_modules/authoring/modules/keke_assets SYSTEM)
+set(YAE_keke_assets_SOURCES modules/keke_assets)
+add_subdirectory(${YAE_keke_assets_SOURCES} yae_modules/modules/keke_assets SYSTEM)
 
-set(YAE_keke_cli_SOURCES authoring/modules/keke_cli)
-add_subdirectory(${YAE_keke_cli_SOURCES} yae_modules/authoring/modules/keke_cli SYSTEM)
+set(YAE_keke_cli_SOURCES modules/keke_cli)
+add_subdirectory(${YAE_keke_cli_SOURCES} yae_modules/modules/keke_cli SYSTEM)
 
 set(YAE_drift_orchard_cli_SOURCES development/hosts/drift_orchard_cli)
 add_subdirectory(${YAE_drift_orchard_cli_SOURCES} yae_modules/development/hosts/drift_orchard_cli SYSTEM)
@@ -157,6 +154,9 @@ add_subdirectory(${YAE_kiki_SOURCES} yae_modules/Sunday111/klvk/main/kiki SYSTEM
 
 set(YAE_ass_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/ass/main/modules/ass)
 add_subdirectory(${YAE_ass_SOURCES} yae_modules/Sunday111/ass/main/modules/ass SYSTEM)
+
+set(YAE_klvk_rhi_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/rhi)
+add_subdirectory(${YAE_klvk_rhi_SOURCES} yae_modules/Sunday111/klvk/main/rhi SYSTEM)
 
 # https://github.com/fmtlib/fmt 12.2.0
 set(YAE_fmtlib_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/fmtlib/fmt/12.2.0)
@@ -249,14 +249,14 @@ add_subdirectory(${YAE_freetype_SOURCES} yae_modules/freetype/freetype/VER-2-14-
 set(YAE_klvk_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/klvk)
 add_subdirectory(${YAE_klvk_SOURCES} yae_modules/Sunday111/klvk/main/klvk SYSTEM)
 
-set(YAE_keke_klvk_SOURCES desktop/modules/keke_klvk)
-add_subdirectory(${YAE_keke_klvk_SOURCES} yae_modules/desktop/modules/keke_klvk SYSTEM)
+set(YAE_keke_klvk_SOURCES modules/keke_klvk)
+add_subdirectory(${YAE_keke_klvk_SOURCES} yae_modules/modules/keke_klvk SYSTEM)
 
-set(YAE_keke_desktop_SOURCES desktop/modules/keke_desktop)
-add_subdirectory(${YAE_keke_desktop_SOURCES} yae_modules/desktop/modules/keke_desktop SYSTEM)
+set(YAE_keke_app_SOURCES modules/keke_app)
+add_subdirectory(${YAE_keke_app_SOURCES} yae_modules/modules/keke_app SYSTEM)
 
-set(YAE_keke_editor_SOURCES desktop/modules/keke_editor)
-add_subdirectory(${YAE_keke_editor_SOURCES} yae_modules/desktop/modules/keke_editor SYSTEM)
+set(YAE_keke_editor_SOURCES modules/keke_editor)
+add_subdirectory(${YAE_keke_editor_SOURCES} yae_modules/modules/keke_editor SYSTEM)
 
 set(YAE_drift_orchard_editor_SOURCES development/hosts/drift_orchard_editor)
 add_subdirectory(${YAE_drift_orchard_editor_SOURCES} yae_modules/development/hosts/drift_orchard_editor SYSTEM)
@@ -284,6 +284,9 @@ add_subdirectory(${YAE_keke_scene_tests_SOURCES} yae_modules/development/keke_sc
 
 set(YAE_keke_soak_tests_SOURCES development/keke_soak_tests)
 add_subdirectory(${YAE_keke_soak_tests_SOURCES} yae_modules/development/keke_soak_tests SYSTEM)
+
+set(YAE_keke_spatial_3d_SOURCES modules/keke_spatial_3d)
+add_subdirectory(${YAE_keke_spatial_3d_SOURCES} yae_modules/modules/keke_spatial_3d SYSTEM)
 
 set(YAE_keke_spatial_tests_SOURCES development/keke_spatial_tests)
 add_subdirectory(${YAE_keke_spatial_tests_SOURCES} yae_modules/development/keke_spatial_tests SYSTEM)
@@ -425,6 +428,9 @@ add_subdirectory(${YAE_klvk_procedural_texture_test_SOURCES} yae_modules/Sunday1
 set(YAE_klvk_render_to_texture_example_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/examples/render_to_texture)
 add_subdirectory(${YAE_klvk_render_to_texture_example_SOURCES} yae_modules/Sunday111/klvk/main/examples/render_to_texture SYSTEM)
 
+set(YAE_klvk_rhi_policy_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/tests/rhi_policy)
+add_subdirectory(${YAE_klvk_rhi_policy_test_SOURCES} yae_modules/Sunday111/klvk/main/tests/rhi_policy SYSTEM)
+
 set(YAE_klvk_shader_cache_test_SOURCES ${YAE_CLONED_REPOSITORIES_DIR}/Sunday111/klvk/main/tests/shader_cache)
 add_subdirectory(${YAE_klvk_shader_cache_test_SOURCES} yae_modules/Sunday111/klvk/main/tests/shader_cache SYSTEM)
 
@@ -470,9 +476,6 @@ endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_game)
     add_dependencies(keke_game yae_reconcile_staging)
 endif()
-if(TARGET yae_reconcile_staging AND TARGET keke_import)
-    add_dependencies(keke_import yae_reconcile_staging)
-endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_world)
     add_dependencies(keke_world yae_reconcile_staging)
 endif()
@@ -482,9 +485,6 @@ endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_spatial_2d)
     add_dependencies(keke_spatial_2d yae_reconcile_staging)
 endif()
-if(TARGET yae_reconcile_staging AND TARGET keke_spatial_3d)
-    add_dependencies(keke_spatial_3d yae_reconcile_staging)
-endif()
 if(TARGET yae_reconcile_staging AND TARGET drift_orchard)
     add_dependencies(drift_orchard yae_reconcile_staging)
 endif()
@@ -493,6 +493,9 @@ if(TARGET yae_reconcile_staging AND TARGET keke_scene)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET clip)
     add_dependencies(clip yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_import)
+    add_dependencies(keke_import yae_reconcile_staging)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET klvk_image)
     add_dependencies(klvk_image yae_reconcile_staging)
@@ -512,6 +515,9 @@ endif()
 if(TARGET yae_reconcile_staging AND TARGET ass)
     add_dependencies(ass yae_reconcile_staging)
 endif()
+if(TARGET yae_reconcile_staging AND TARGET klvk_rhi)
+    add_dependencies(klvk_rhi yae_reconcile_staging)
+endif()
 if(TARGET yae_reconcile_staging AND TARGET refl)
     add_dependencies(refl yae_reconcile_staging)
 endif()
@@ -521,8 +527,8 @@ endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_klvk)
     add_dependencies(keke_klvk yae_reconcile_staging)
 endif()
-if(TARGET yae_reconcile_staging AND TARGET keke_desktop)
-    add_dependencies(keke_desktop yae_reconcile_staging)
+if(TARGET yae_reconcile_staging AND TARGET keke_app)
+    add_dependencies(keke_app yae_reconcile_staging)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_editor)
     add_dependencies(keke_editor yae_reconcile_staging)
@@ -553,6 +559,9 @@ if(TARGET yae_reconcile_staging AND TARGET keke_scene_tests)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_soak_tests)
     add_dependencies(keke_soak_tests yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_spatial_3d)
+    add_dependencies(keke_spatial_3d yae_reconcile_staging)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_spatial_tests)
     add_dependencies(keke_spatial_tests yae_reconcile_staging)
@@ -682,6 +691,9 @@ if(TARGET yae_reconcile_staging AND TARGET klvk_procedural_texture_test)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET klvk_render_to_texture_example)
     add_dependencies(klvk_render_to_texture_example yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET klvk_rhi_policy_test)
+    add_dependencies(klvk_rhi_policy_test yae_reconcile_staging)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET klvk_shader_cache_test)
     add_dependencies(klvk_shader_cache_test yae_reconcile_staging)

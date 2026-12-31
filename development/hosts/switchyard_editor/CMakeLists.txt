@@ -6,7 +6,7 @@ set(module_source_files
 add_executable(switchyard_editor ${module_source_files})
 set_generic_compiler_options(switchyard_editor PRIVATE)
 target_link_libraries(switchyard_editor PRIVATE keke_editor
-                                                keke_desktop
+                                                keke_app
                                                 switchyard)
 target_include_directories(switchyard_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/code/public)
 target_include_directories(switchyard_editor PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/code/private)

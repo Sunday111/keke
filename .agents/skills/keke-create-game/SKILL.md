@@ -19,4 +19,4 @@ scene=modules/beacon_walk_gameplay/content/beacon_walk/scene.json
 
 Expect the starter scenario to reach the beacon with a score of one. Check `game.keke.json` for target names and the source scene. Build the generated player and editor separately. Confirm the gameplay library owns the rule and the three entry points use it. Keep future game changes in this independent tree.
 
-The generated package selects Keke runtime, authoring and desktop from the same ref. Verify that YAE can resolve that ref in the consumer environment. Keep fixture manifests ending in `.in` while stored inside the engine source tree.
+The generated package selects the `keke` package without development examples. Verify that YAE can resolve that ref in the consumer environment. Keep fixture manifests ending in `.in` while stored inside the engine source tree.

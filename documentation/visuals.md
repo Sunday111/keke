@@ -35,10 +35,59 @@ A sprite's world origin maps to the centre of a 1280 × 720 canvas. Each world u
 
 Mesh visuals use the game's perspective camera and the object's world position. OBJ geometry rotates around its authored origin. The camera uses a 60-degree vertical field of view. Box picking tests oriented extents. It does not intersect individual OBJ triangles.
 
+## Graphics settings
+
+In **Project Settings** → **Rendering**, check the active device and the reason each feature is enabled or disabled. The panel validates your draft against the current device. A different backend may support a different set of features.
+
+**Apply...** offers two ways to save. **Save and Restart** saves any dirty scene and relaunches the idle editor with the project settings, dropping temporary graphics options. **Apply on Next Launch** writes only the settings. The active editor and its Play session continue with the existing device. **Reload** discards the draft and reads the saved file. **Defaults** resets the draft. Each scene directory retains its own unsaved settings while the editor is open. Close and restart prompt before discarding unsaved settings from other directories.
+
+Each scene directory can contain a shared `rendering.json`. The examples and generated games start with automatic selection. Missing settings use defaults. A project that needs stencil and wants to disable compute could use the following file.
+
+```json
+{
+  "version": 1,
+  "backend": "auto",
+  "features": {
+    "stencil": "required",
+    "compute": "disabled"
+  }
+}
+```
+
+| Setting | Behaviour |
+| --- | --- |
+| Backend `auto` | Try hardware Vulkan, hardware OpenGL, software Vulkan and software OpenGL in order at startup. |
+| Backend `vulkan` or `opengl` | Only consider that API. OpenGL requires desktop 4.5 Core. |
+| Feature `auto` or omitted | Enable when supported. |
+| Feature `required` | Reject devices that lack this capability. |
+| Feature `disabled` | Keep the feature off. A conflict with an application requirement prevents startup. |
+
+Keke requires `depth` for its scene renderer. Other policy keys are `wireframe`, `compute`, `geometry`, `tessellation`, `stencil`, `float_accumulation`, `large_points` and `cuda_interop`. Enabling a capability makes it available to rendering code. For example, enabling wireframe alone leaves the default filled scene unchanged.
+
+A recorded run can supply its own rendering settings. Command-line overrides take priority. To recover from an invalid file or an unavailable device, launch with `--safe-graphics` and repair the project settings in the panel. Safe mode ignores saved graphics settings for this session and still honours explicit options.
+
+```sh
+scene=development/examples/drift_orchard/content/drift_orchard/scene.json
+./build/bin/drift_orchard_editor --project "$scene" --klvk run --safe-graphics
+./build/bin/drift_orchard_player --project "$scene" --klvk graphics --api opengl --json
+./build/bin/drift_orchard_cli capture --project "$scene" --api opengl --output frame.png --json
+./build/bin/drift_orchard_player --project "$scene" --klvk run --api vulkan --features compute=disabled
+```
+
 ## Native use
 
 Use `Object::visual` for static authored decoration. Set `VisualKind`, the resource path and local appearance on the object. `ValidateVisual` checks the kind, relative path, extension, transform and tint. The renderer resolves the actual file and decodes it on first visible use. Reimport the asset or reload its scene in the editor to refresh cached scene resources. A custom host can call `Renderer::InvalidateScene()` on the rendering thread to request the same refresh. Already recorded views keep the previous assets alive until their GPU slots become available. Staged game assets remain cached.
 
-For a custom host, include `<keke_scene/visuals.hpp>`. After native drawing call `keke::AppendVisuals(frame, scene, scene_path.parent_path())` once for that frame. Keep a single scene asset root per frame. Native `Box` and `Sprite` submissions default to `AssetRoot::Content` relative to the application's staged content directory. Authored visuals use `AssetRoot::Scene`. The two may safely use different assets with identical filenames.
+For a custom host, return `keke::Renderer::Requirements()` from `GetGraphicsRequirements()` and include `<keke_scene/visuals.hpp>`. After native drawing call `keke::AppendVisuals(frame, scene, scene_path.parent_path())` once for that frame. Keep a single scene asset root per frame. Native `Box` and `Sprite` submissions default to `AssetRoot::Content` relative to the application's staged content directory. Authored visuals use `AssetRoot::Scene`. The two may safely use different assets with identical filenames.
 
-Use `yae run keke_render_tests` to exercise the offscreen Vulkan path. No desktop window is required.
+## Offscreen checks
+
+The capture test checks projection, depth, texture orientation, blended instances, asset reload and multiple views in one frame. Build once and run the available backends without a desktop window.
+
+```sh
+yae build keke_render_tests
+./build/bin/keke_render_tests --api vulkan
+./build/bin/keke_render_tests --api opengl
+```
+
+Omit `--api` for automatic selection. Add `--capture check.png` to retain the image for inspection. Choose a fresh filename. To exercise Mesa software OpenGL explicitly, run `LIBGL_ALWAYS_SOFTWARE=1 ./build/bin/keke_render_tests --api opengl`.

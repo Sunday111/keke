@@ -1,0 +1,25 @@
+{
+    "modules_dir": "modules",
+    "dependencies": {
+        "packages": [
+            {
+                "link": "https://github.com/Sunday111/edt main",
+                "packages": [
+                    "edt"
+                ]
+            },
+            {
+                "link": "https://github.com/Sunday111/clip main",
+                "packages": [
+                    "clip"
+                ]
+            },
+            {
+                "link": "https://github.com/Sunday111/klvk main",
+                "packages": [
+                    "klvk"
+                ]
+            }
+        ]
+    }
+}

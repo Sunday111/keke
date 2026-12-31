@@ -1,3 +1,4 @@
+#include <clip/command.hpp>
 #include <edt/functional/on_scope_leave.hpp>
 #include <iostream>
 #include <keke_klvk/projection.hpp>
@@ -6,6 +7,7 @@
 #include <klvk/application.hpp>
 #include <klvk/filesystem/filesystem.hpp>
 #include <klvk/image/image_decoder.hpp>
+#include <klvk_rhi/policy.hpp>
 #include <random>
 #include <stdexcept>
 
@@ -68,6 +70,8 @@ public:
     explicit RenderTest(fs::path content) : content_(std::move(content)) {}
 
 private:
+    klvk::rhi::Requirements GetGraphicsRequirements() const override { return Renderer::Requirements(); }
+
     void Initialize() override
     {
         klvk::Application::Initialize();
@@ -85,6 +89,10 @@ private:
         frame.sprites.push_back({{440, 150}, {180, 180}, {0, 1, 0, 1}});
 
         CheckVisuals(frame, content_ / "level");
+        frame.sprites.push_back({{1030, 150}, {150, 150}, {1, 1, 1, 1}, 0.f, "quadrants.ppm"});
+        // Same geometry and texture, so the translucent sprite is a second instance in the same draw.
+        frame.sprites.push_back({{900, 500}, {100, 100}, {1, 0, 0, 1}});
+        frame.sprites.push_back({{900, 500}, {100, 100}, {0, 1, 0, 0.5f}});
         const V2 offset{50, 70};
         const V2 size{550, 300};
         const Projection projection{frame, offset, size};
@@ -110,7 +118,7 @@ private:
     std::unique_ptr<Renderer> renderer_;
 };
 
-void ExerciseRenderer()
+void ExerciseRenderer(klvk::rhi::Backend backend, const fs::path& output)
 {
     const auto dir = fs::temp_directory_path() / ("keke-render-" + std::to_string(std::random_device{}()));
     Require(fs::create_directory(dir), "Failed to reserve capture directory");
@@ -122,19 +130,29 @@ void ExerciseRenderer()
         });
     klvk::Filesystem::WriteFile(dir / "panel.obj", klvk::AsBytes("v -0.5 0 0\nv 0.25 0 -0.5\nv 0.5 0 0.5\nf 1 2 3\n"));
     klvk::Filesystem::WriteFile(dir / "blue.ppm", klvk::AsBytes("P6\n1 1\n255\n\001\001\377"));
+    klvk::Filesystem::WriteFile(
+        dir / "quadrants.ppm",
+        klvk::AsBytes(
+            "P6\n2 2\n255\n"
+            "\377\001\001\001\377\001"
+            "\001\001\377\377\377\001"));
     fs::create_directory(dir / "level");
     fs::copy_file(dir / "panel.obj", dir / "level" / "panel.obj");
     klvk::Filesystem::WriteFile(dir / "level" / "blue.ppm", klvk::AsBytes("P6\n1 1\n255\n\377\377\001"));
     const auto capture = dir / "shot.png";
     klvk::RunArguments args;
+    args.api = backend;
     auto& run = args.config.emplace();
     run.presentation = klvk::Presentation::Offscreen;
     run.framebuffer_size = edt::Vec2<u32>{1000, 400};
     run.clock.fixed_step_ns = 16'666'667;
     run.captures.push_back({.frame = 5, .time_ns = {}, .path = capture, .include_ui = false});
     run.exit.frame = 5;
-    RenderTest(dir).RunWithArguments(std::move(args));
+    RenderTest app(dir);
+    app.RunWithArguments(std::move(args));
+    Require(backend == klvk::rhi::Backend::Auto || app.GetBackend() == backend, "Graphics API selection ignored");
 
+    if (!output.empty()) fs::copy_file(capture, output);
     std::vector<u8> encoded;
     klvk::Filesystem::ReadFile(capture, encoded);
     const auto image = klvk::DecodeImage(encoded, klvk::PixelFormat::RGBA8);
@@ -147,6 +165,11 @@ void ExerciseRenderer()
     Require(sample({95, 125}) == std::array{true, false, false}, "Wrong first batch");
     Require(sample({170, 125}) == std::array{false, false, true}, "Wrong PPM texture");
     Require(sample({240, 125}) == std::array{false, true, false}, "Wrong last batch");
+    Require(sample({476, 116}) == std::array{true, false, false}, "Wrong upper-left texel");
+    Require(sample({508, 116}) == std::array{false, true, false}, "Wrong upper-right texel");
+    Require(sample({476, 148}) == std::array{false, false, true}, "Wrong lower-left texel");
+    Require(sample({508, 148}) == std::array{true, true, false}, "Wrong lower-right texel");
+    Require(sample({437, 278}) == std::array{true, true, false}, "Missing alpha blend or second instance");
     Require(sample({325, 220}) == std::array{false, true, true}, "First view overwritten or bad depth test");
     Require(sample({405, 215}) == std::array{true, false, false}, "Missing OBJ triangle");
     Require(sample({188, 320}) == std::array{true, true, false}, "Scene asset shadowed by content asset");
@@ -155,11 +178,22 @@ void ExerciseRenderer()
 }
 }  // namespace
 
-int main()
+int main(int argc, char** argv)
 {
     try
     {
-        ExerciseRenderer();
+        clip::Command command("keke_render_tests");
+        command.Option("--api", "API", "Graphics backend (auto, vulkan or opengl)")
+            .Option("--capture", "FILE", "Keep a copy of the PNG for inspection (requires a new file)");
+        const auto args = command.Parse(argc, argv);
+        if (!args.help.empty())
+        {
+            std::cout << args.help;
+            return 0;
+        }
+        ExerciseRenderer(
+            klvk::rhi::ParseBackend(args.Get("--api").value_or("auto")),
+            args.Get("--capture").value_or(""));
     }
     catch (const std::exception& error)
     {

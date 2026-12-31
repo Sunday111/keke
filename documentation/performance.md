@@ -22,7 +22,7 @@ The benchmark reports wall time in nanoseconds from a steady clock. Repeated cas
 | `edit_subtree` | Reparent a subtree between the roots, including copying and validating the candidate document. |
 | `revision` | Serialise and compute the revision of the in-memory scene. |
 
-The world cases use 1,000, 10,000 and 100,000 movers in chains of up to 16. The editor suite exercises CPU authoring operations independently of Kiki layout, Vulkan and disk I/O. The timings measure elapsed work, regardless of how much simulated time advances.
+The world cases use 1,000, 10,000 and 100,000 movers in chains of up to 16. The editor suite exercises CPU authoring operations independently of Kiki layout, graphics submission and disk I/O. The timings measure elapsed work, regardless of how much simulated time advances.
 
 ## Repeated Play sessions
 

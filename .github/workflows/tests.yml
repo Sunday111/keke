@@ -10,7 +10,7 @@ jobs:
       - run: >-
           pacman -Syu --noconfirm --needed git uv python clang llvm cmake ninja ccache
           ffmpeg wayland wayland-protocols libxkbcommon libxrandr libxinerama
-          libxcursor libxi vulkan-icd-loader vulkan-swrast
+          libxcursor libxi vulkan-icd-loader vulkan-swrast mesa libglvnd
       - uses: actions/checkout@v4
         with:
           path: project
@@ -32,6 +32,27 @@ jobs:
           for suite in world scene spatial editor assets import render; do
             ./build/bin/keke_${suite}_tests
           done
+          LIBGL_ALWAYS_SOFTWARE=1 ./build/bin/keke_render_tests --api opengl
           python3 tools/test_create_game.py
           python3 tools/test_cli.py
-          python3 tools/test_desktop.py
+          LIBGL_ALWAYS_SOFTWARE=1 python3 tools/test_graphics.py
+          python3 tools/test_desktop.py --api vulkan
+          LIBGL_ALWAYS_SOFTWARE=1 python3 tools/test_desktop.py --api opengl
+      - name: Compare Vulkan and OpenGL examples
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: project
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          suite="$GITHUB_WORKSPACE/repos/Sunday111/klvk/main/diagnostics/smoke"
+          targets=$(python3 -c 'import json,sys; print(*(c["target"] for c in json.load(open(sys.argv[1]))["cases"]))' "$suite/suite.json")
+          ninja -C build -j 3 $targets
+          for api in vulkan opengl; do
+            python3 "$suite/smoke_test.py" capture --project-dir . --bin-dir build/bin --api "$api" --output "$RUNNER_TEMP/$api"
+          done
+          python3 "$suite/smoke_test.py" compare --cross-api --baseline "$RUNNER_TEMP/vulkan" --candidate "$RUNNER_TEMP/opengl" --diff-output "$RUNNER_TEMP/diff"
+      - uses: actions/upload-artifact@v4
+        if: failure() && github.event_name == 'workflow_dispatch'
+        with:
+          name: graphics-diff
+          path: ${{ runner.temp }}/diff

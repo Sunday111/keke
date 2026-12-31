@@ -25,17 +25,19 @@ Move the entire output directory, keeping its permissions. Run the top-level lau
 | `bin/lib/` | The Slang compiler used by this build |
 | `bin/content/` | Game content, Kiki defaults, font and required shaders |
 | `licenses/` | Slang notices and licence files collected from configured dependencies |
-| `manifest.json` | Version, game name, scene, host dependencies and file digests |
+| `manifest.json` | Version, game name, scene, optional rendering settings path, graphics loaders, host dependencies and file digests |
 
 The package includes the game's dedicated `content/<game>/` directory, including alternative scenes and asset sidecars. It excludes `.keke` caches. Packaging runs `asset validate` against the assembled files and rejects missing import metadata, stale entries and invalid assets. Reimport changed sources and rebuild before retrying. Keep development-only data outside this directory. Keep dynamically loaded game assets inside it. The font licence accompanies the font. Review the notices for your build and include your own project and asset licences before distribution.
 
-Target a Linux x86-64 machine with a compatible C++ and system runtime, FFmpeg shared libraries matching the build, a Vulkan loader and driver, a POSIX shell and GNU coreutils. See `host_libraries` in the manifest for direct shared library requirements. The host provides their transitive dependencies. Interactive mode also needs a display. The verification command checks inventory, file digests, launch permissions and player runpath. It cannot establish provenance or graphics compatibility.
+Target a Linux x86-64 machine with a compatible C++ and system runtime, FFmpeg shared libraries matching the build, a POSIX shell and GNU coreutils. See `host_libraries` in the manifest for direct shared library requirements. The host provides their transitive dependencies. Interactive mode also needs a display.
+
+The player loads graphics libraries at runtime. Check `graphics_loaders` in the manifest and install a compatible driver for the [project settings](visuals.md#graphics-settings). Vulkan uses `libvulkan.so.1`. Desktop OpenGL 4.5 Core uses EGL for offscreen rendering and needs a window-system OpenGL loader for interactive use. A package with automatic selection can run with either backend. Rebuild after changing the source `rendering.json` so the player sees the new settings. The verification command checks inventory, file digests, launch permissions and player runpath. It cannot establish provenance or graphics compatibility.
 
 The launcher copies the runtime payload once per build into `${XDG_CACHE_HOME:-$HOME/.cache}/keke/<game>/<fingerprint>/`. This lets klvk write its shader cache and UI settings beside the running binary even on a read-only installation. The user cache needs enough space for a second copy and must permit execution. Use an absolute writable `XDG_CACHE_HOME` to override it. Use absolute paths for captures so they do not end up inside that cache.
 
 ## Relocation smoke test
 
-After packaging, run this check on a Vulkan-capable host. It uses a fresh cache, an unrelated working directory and a read-only installation.
+After packaging, run this check on a host that supports the requested graphics settings. It uses a fresh cache, an unrelated working directory and a read-only installation.
 
 ```sh
 mv "$work/game" "$work/Moved game"
@@ -49,4 +51,4 @@ chmod -R a-w "$work/Moved game"
 python3 tools/package.py --verify "$work/Moved game"
 ```
 
-Inspect the capture for the intended game and check that the installation still verifies. A stale asset requires rebuilding both hosts. A missing shared object requires a matching host runtime. For a missing scene or shader, check the manifest and rebuild from source.
+To verify both backends, repeat the launch with `--api vulkan` and `--api opengl` after `--klvk run`, using separate capture paths. Inspect the capture for the intended game and check that the installation still verifies. A stale asset requires rebuilding both hosts. A missing shared object requires a matching host runtime. For a missing scene or shader, check the manifest and rebuild from source.

@@ -4,7 +4,7 @@ A C++23 game engine for small 2D and 3D games. A game supplies a native gameplay
 
 ## Start with Drift Orchard
 
-The desktop build targets Linux x86-64. Install [YAE](https://github.com/Sunday111/yae), uv, a recent Clang with C++23 explicit object parameters, CMake, Ninja and Python 3.12+. The klvk build needs Vulkan, the Wayland and X11 development packages for GLFW, pkg-config and the FFmpeg development libraries. See the [Linux build](.github/workflows/tests.yml) for the package list.
+The desktop build targets Linux x86-64. Install [YAE](https://github.com/Sunday111/yae), uv, a recent Clang with C++23 explicit object parameters, CMake, Ninja and Python 3.12+. The klvk build needs Vulkan and OpenGL development headers, the Wayland and X11 development packages for GLFW, pkg-config and the FFmpeg development libraries. See the [Linux build](.github/workflows/tests.yml) for the package list.
 
 From this directory, build the separate player first so **Run** can find it beside the editor.
 
@@ -27,6 +27,19 @@ Open **Diagnostics** beside **Profiler** in the bottom dock for klvk CPU recordi
 
 Append `_editor`, `_player` or `_cli` to a prefix. Lantern Vault registers a custom light paths panel. The examples live in [development/examples](development/examples). Edit source content there. The build may replace staged files under `build/bin/content`.
 
+## Choose a renderer
+
+The editor and player support Vulkan and desktop OpenGL 4.5 Core in the same executable. Automatic selection tries hardware Vulkan, hardware OpenGL, software Vulkan, then software OpenGL. Use **Project Settings** → **Rendering** to inspect the current device and save a project preference. See [graphics settings and recovery](documentation/visuals.md#graphics-settings) for feature policies and restart options.
+
+To inspect a device or try a specific API for one launch, use the player built above.
+
+```sh
+./build/bin/drift_orchard_player --klvk graphics --json
+./build/bin/drift_orchard_player --klvk run --api opengl
+```
+
+An explicit API requires a compatible device for that API. Use `--api auto` to restore automatic selection for one launch.
+
 ## Work without a window
 
 ```sh
@@ -48,14 +61,16 @@ yae build beacon_cli
 
 ## Module boundaries
 
-| YAE package | Responsibility |
+All engine libraries live directly under [modules](modules) in the `keke` package. Game code links the individual targets it uses. See the [package migration guide](documentation/migration.md) for existing games.
+
+| Library group | Responsibility |
 | --- | --- |
-| [keke_runtime](runtime/modules) | Game objects, typed components, game contracts, optional spatial queries and OBJ import |
-| [keke_authoring](authoring/modules) | Scenes, prefab resolution, asset checks, CPU image decoding through klvk_image and CLI tools |
-| [keke_desktop](desktop/modules) | klvk rendering, desktop hosts and Kiki editor panels |
+| [Simulation](modules/keke_world) | Game objects, typed components, game contracts, optional spatial queries and OBJ import |
+| [Authoring](modules/keke_scene) | Scenes, prefab resolution, asset checks, CPU image decoding through klvk_image and CLI tools |
+| [Graphics and UI](modules/keke_app) | keke_klvk renderer, keke_app host and keke_editor panels |
 | [keke_dev](development) | Sample games, executables, tests and benchmarks |
 
-A [World](runtime/modules/keke_world/code/public/keke_world/world.hpp) owns a hierarchy of game objects. Objects own components. Use handles across lifetime changes and defer structural edits during updates. Preview prepares a world without starting gameplay. The [game interface](runtime/modules/keke_game/code/public/keke_game/game.hpp) keeps simulation independent of Vulkan. A consumer can link just `keke_world`.
+A [World](modules/keke_world/code/public/keke_world/world.hpp) owns a hierarchy of game objects. Objects own components. Use handles across lifetime changes and defer structural edits during updates. Preview prepares a world without starting gameplay. The [game interface](modules/keke_game/code/public/keke_game/game.hpp) keeps simulation independent of the graphics API. A consumer can link just `keke_world`.
 
 See the [scene schema](documentation/schema.md), [visual authoring guide](documentation/visuals.md), [Linux packaging instructions](documentation/packaging.md) and [performance guide](documentation/performance.md).
 
@@ -72,7 +87,7 @@ python3 tools/test_cli.py
 python3 tools/test_desktop.py
 ```
 
-The render and desktop checks require a Vulkan device. Mesa Lavapipe works offscreen. Longer runs are opt-in with `python3 tools/test_desktop.py --cycles 100` and `yae run keke_soak_tests -- --cycles 100`.
+The render and desktop checks work offscreen with Mesa Lavapipe for Vulkan or llvmpipe for OpenGL. Pass `--api vulkan` or `--api opengl` to `keke_render_tests` and `tools/test_desktop.py` to test each backend explicitly. Longer runs are opt-in with `python3 tools/test_desktop.py --cycles 100` and `yae run keke_soak_tests -- --cycles 100`.
 
 ## Current limits
 

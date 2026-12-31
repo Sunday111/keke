@@ -5,7 +5,7 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/main.cpp)
 add_executable(lantern_vault_player ${module_source_files})
 set_generic_compiler_options(lantern_vault_player PRIVATE)
-target_link_libraries(lantern_vault_player PRIVATE keke_desktop
+target_link_libraries(lantern_vault_player PRIVATE keke_app
                                                    lantern_vault)
 target_include_directories(lantern_vault_player PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/code/public)
 target_include_directories(lantern_vault_player PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/code/private)
