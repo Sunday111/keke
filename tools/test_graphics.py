@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,7 +45,22 @@ def main():
     player = args.bin / f"{GAME}_player"
     editor = args.bin / f"{GAME}_editor"
     cli = args.bin / f"{GAME}_cli"
+    for host in (player, editor):
+        apis = subprocess.check_output([host, "--built-apis"], text=True, timeout=15)
+        assert json.loads(apis) == list(enabled), apis
     with tempfile.TemporaryDirectory() as directory:
+        # A partial rebuild can leave a player from an earlier configuration.
+        stale = Path(directory) / "stale"
+        stale.mkdir()
+        (stale / "bin").symlink_to(args.bin.resolve(), target_is_directory=True)
+        (stale / "klvk-backends.txt").write_text("opengl\n" if enabled == ("vulkan",) else "vulkan\n")
+        destination = stale / "package"
+        rejected = subprocess.run(
+            [sys.executable, ROOT / "tools/package.py", GAME, "--build", stale, "--output", destination],
+            capture_output=True, text=True, timeout=30,
+        )
+        assert rejected.returncode and "Graphics configuration changed" in rejected.stderr, rejected
+        assert not destination.exists()
         scene = Path(directory) / "scene.json"
         shutil.copyfile(ROOT / "development/examples" / GAME / "content" / GAME / "scene.json", scene)
         settings = scene.with_name("rendering.json")

@@ -78,13 +78,17 @@ def install_runtime(player, root, work):
     return sorted(set(needed + dynamic(library)[0]) - {compiler})
 
 
-def built_backends(build):
+def built_backends(build, player):
     path = build / "klvk-backends.txt"
     if not path.is_file():
         raise ValueError("Missing klvk-backends.txt. Reconfigure and rebuild the player.")
     backends = set(path.read_text().splitlines())
     if not backends or not backends <= {"vulkan", "opengl"}:
         raise ValueError(f"Invalid graphics backend list in {path}")
+    # Other games may still have binaries from a previous configuration.
+    actual = subprocess.check_output([player, "--built-apis"], text=True, timeout=20)
+    if set(json.loads(actual)) != backends:
+        raise ValueError(f"Graphics configuration changed. Rebuild {player.name} before packaging.")
     return backends
 
 
@@ -205,7 +209,7 @@ def package(slug, build, destination):
         raise ValueError(f"Output already exists: {destination}")
     destination.parent.mkdir(parents=True, exist_ok=True)
     source = build / "bin"
-    backends = built_backends(build)
+    backends = built_backends(build, source / f"{slug}_player")
     with tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
         work = Path(temporary)
         root = work / "package"
@@ -256,7 +260,7 @@ def main():
             verify(args.verify)
         else:
             package(args.game, args.build.resolve(), args.output.absolute())
-    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Package failed: {error}\n")
 
 

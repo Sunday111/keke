@@ -12,7 +12,7 @@ python3 tools/package.py --verify "$work/game"
 "$work/game/$game"
 ```
 
-Choose any [example target prefix](examples.md#targets-and-controls) for `game`. Pass `--build DIR` to select a different YAE build directory. Choose a new output path each time. Reconfigure and rebuild the player after changing [backend build options](visuals.md#graphics-settings). The packager reads the enabled APIs from `klvk-backends.txt` in the build directory. It rejects an entry scene whose `rendering.json` explicitly selects an omitted backend. Assembly and a clean-environment `--help` launch run in a temporary sibling directory before publication. Build hosts require Python 3.11 or later, CMake, GNU readelf and the configured YAE dependencies.
+Choose any [example target prefix](examples.md#targets-and-controls) for `game`. Pass `--build DIR` to select a different YAE build directory. Choose a new output path each time. Reconfigure and rebuild the player after changing [backend build options](visuals.md#graphics-settings). The packager compares the configured APIs in `klvk-backends.txt` with the player’s `--built-apis` output. This catches stale binaries after partial rebuilds without opening a graphics device. It rejects an entry scene whose `rendering.json` explicitly selects an omitted backend. Assembly and a clean-environment `--help` launch run in a temporary sibling directory before publication. Build hosts require Python 3.11 or later, CMake, GNU readelf and the configured YAE dependencies.
 
 ## Distribution
 
