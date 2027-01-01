@@ -1,6 +1,6 @@
 # Native component schemas
 
-The `keke_scene` module maps authored field keys to native C++ members. A component can be used in code without a schema. Declare a schema to expose selected fields to scene files, the inspector and the CLI. The starter project's [Spinner](../templates/game.cpp.in) shows the complete path, including construction on a game object.
+The `keke_scene` module maps authored field keys to native C++ members. A component can be used in code without a schema. Declare a schema to expose selected fields to scene files, the inspector and the CLI. The starter project's [Spinner schema](../templates/schema.hpp.in) defines the editable fields. Its [gameplay implementation](../templates/game.cpp.in) attaches the component and updates it each tick.
 
 ## Declare the authored surface
 

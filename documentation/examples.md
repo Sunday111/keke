@@ -1,6 +1,6 @@
 # Example games
 
-Each [example](../development/examples) has a player, an editor and a headless CLI. Append `_player`, `_editor` or `_cli` to its target prefix. See [getting started](getting-started.md) for build requirements.
+Each [game](../modules/games) has a gameplay library, player, editor, headless CLI and scenario tests. For example, [Switchyard](../modules/games/switchyard) keeps its source content in [gameplay/content](../modules/games/switchyard/gameplay/content). Append `_player`, `_editor` or `_cli` to its target prefix. See [getting started](getting-started.md) for build requirements.
 
 ```sh
 yae run keke_snake_example_player
@@ -21,8 +21,8 @@ yae run keke_twinforge_example_player
 
 In Snake and Twinforge, press **M** before starting to choose solo, local multiplayer or a computer in the second seat. Press **Space** to start. In a Snake duel, player one uses WASD and player two uses the arrows. Snake and Emberwing use **E** to pause and **R** to reset.
 
-See [Snake controls](../development/examples/keke_snake_example/content/keke_snake_example/controls.md), [Emberwing controls](../development/examples/keke_emberwing_example/content/keke_emberwing_example/controls.md) and [Twinforge controls](../development/examples/keke_twinforge_example/content/keke_twinforge_example/controls.md) for scoring and editable settings.
+See [Snake controls](../modules/games/snake/gameplay/content/keke_snake_example/controls.md), [Emberwing controls](../modules/games/emberwing/gameplay/content/keke_emberwing_example/controls.md) and [Twinforge controls](../modules/games/twinforge/gameplay/content/keke_twinforge_example/controls.md) for scoring and editable settings.
 
 ## Editor customisation
 
-Lantern Vault registers a custom light paths panel. The editor loads an optional [Kiki style override](../development/examples/keke_snake_example/content/keke_snake_example/editor.style.json) beside the scene. The Snake editor uses green phosphor colours. The game draws its own pixel lettering and scanlines through the [arcade drawing helpers](../development/keke_example_support/code/public/keke_example_support/canvas.hpp). Change the cabinet's palette and scanlines in the Inspector to compare styles before Play.
+Lantern Vault registers a custom light paths panel. The editor loads an optional [Kiki style override](../modules/games/snake/gameplay/content/keke_snake_example/editor.style.json) beside the scene. The Snake editor uses green phosphor colours. The game draws its own pixel lettering and scanlines through the [arcade drawing helpers](../modules/games/keke_example_support/code/public/keke_example_support/canvas.hpp). Change the cabinet's palette and scanlines in the Inspector to compare styles before Play.

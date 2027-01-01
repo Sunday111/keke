@@ -15,13 +15,13 @@ HOSTS = {
     "editor": ("keke_app", "keke_app/host.hpp", "RunEditor"),
     "player": ("keke_app", "keke_app/host.hpp", "RunPlayer"),
 }
-BOX = "            frame.boxes.push_back(SceneMesh(pose, {VisualKind::Mesh, {}, {.5f, .5f, .5f}, angle, color}));"
+BOX = "            frame.boxes.push_back(SceneMesh(pose, {.kind = VisualKind::Mesh, .scale = {.5f, .5f, .5f}, .rotation = angle, .tint = color}));"
 DRAW = {
-    "2d": "            frame.sprites.push_back(SceneSprite(pose, {VisualKind::Sprite, {}, {.5f, .5f, 1}, -angle, color}));",
+    "2d": "            frame.sprites.push_back(SceneSprite(pose, {.kind = VisualKind::Sprite, .scale = {.5f, .5f, 1}, .rotation = -angle, .tint = color}));",
     "3d": BOX,
     "hybrid": BOX + """
             V2 marker{1100.f + pose.position.x() * 12.f, 600.f - pose.position.y() * 12.f};
-            frame.sprites.push_back({marker, {8.f, 8.f}, color});""",
+            frame.sprites.push_back({.center = marker, .size = {8.f, 8.f}, .color = color});""",
 }
 
 
@@ -36,13 +36,13 @@ def module(root, target, dependencies, source, *, library=False):
     private.mkdir(parents=True)
     config = {
         "ModuleType": "Library" if library else "Executable",
-        "Dependencies": {"Public": [], "Private": dependencies},
+        "Dependencies": {"Public": dependencies if library else [], "Private": [] if library else dependencies},
     }
     if library:
         config["CopyDirectoriesAfterBuild"] = ["content"]
     write_json(folder / f"{target}.module.json", config)
     (private / ("game.cpp" if library else "main.cpp")).write_text(source)
-    style = ENGINE / "modules/keke_game"
+    style = ENGINE / "modules/engine/keke_game"
     shutil.copyfile(style / ".clang-format", folder / ".clang-format")
     policy = (style / ".clang-tidy").read_text().replace("keke_game", target)
     (folder / ".clang-tidy").write_text(policy)
@@ -115,10 +115,11 @@ def populate(root, name, template):
     module(root, gameplay, ["keke_game", "keke_world", "keke_scene"], cpp, library=True)
     public = root / "modules" / gameplay / "code/public" / gameplay
     public.mkdir(parents=True)
-    (public / "schema.hpp").write_text("#pragma once\n\nnamespace keke\n{\nvoid RegisterGameSchema();\n}\n")
+    shutil.copyfile(ENGINE / "templates/schema.hpp.in", public / "schema.hpp")
     for role, (host, header, function) in HOSTS.items():
+        manifest = ", KEKE_PROJECT_MANIFEST" if role == "editor" else ""
         source = (f'#include <{header}>\n\n#include "{gameplay}/schema.hpp"\n\n'
-                  f'int main(int argc, char** argv)\n{{\n    keke::RegisterGameSchema();\n    return keke::{function}(argc, argv, "{name}");\n}}\n')
+                  f'int main(int argc, char** argv)\n{{\n    keke::RegisterGameSchema();\n    return keke::{function}(argc, argv, "{name}"{manifest});\n}}\n')
         deps = ["keke_editor", host, gameplay] if role == "editor" else [host, gameplay]
         module(root, targets[role], deps, source)
 
@@ -172,9 +173,11 @@ Build and run from this directory.
 yae build
 yae run {name}_cli -- validate --project {scene} --json
 yae run {name}_cli -- scenario run tests/scenarios/smoke.json --project {scene}
-yae run {name}_editor -- --project {scene}
+yae run {name}_editor
 yae run {name}_player
 ```
+
+The editor reads the default scene from `game.keke.json` at launch. Its `scene` path is relative to the manifest. Use `--project FILE` to override it for one launch.
 
 Save edits to `{scene}`. The editor's Project Settings panel saves rendering preferences
 to `{rendering}`. Rebuild to stage these files for the standalone player.

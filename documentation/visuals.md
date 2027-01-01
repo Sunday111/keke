@@ -72,7 +72,7 @@ Keke requires `depth` for its scene renderer. Other policy keys are `wireframe`,
 A recorded run can supply its own rendering settings. Command-line overrides take priority. To recover from an invalid file or an unavailable device, launch with `--safe-graphics` and repair the project settings in the panel. Safe mode ignores saved graphics settings for this session and still honours explicit options.
 
 ```sh
-scene=development/examples/keke_drift_orchard_example/content/keke_drift_orchard_example/scene.json
+scene=modules/games/drift_orchard/gameplay/content/keke_drift_orchard_example/scene.json
 ../build/bin/keke_drift_orchard_example_editor --project "$scene" --klvk run --safe-graphics
 ../build/bin/keke_drift_orchard_example_player --project "$scene" --klvk graphics --api opengl --json
 ../build/bin/keke_drift_orchard_example_cli capture --project "$scene" --api opengl --output frame.png --json

@@ -1,22 +1,23 @@
 # Engine modules and simulation
 
-All engine libraries live directly under [modules](../modules) in the `keke` package. Game code links the individual targets it uses. See the [package migration guide](migration.md) for existing games.
+All engine libraries live directly under [modules/engine](../modules/engine) in the `keke` package. Game code links the individual targets it uses. See the [package migration guide](migration.md) for existing games.
 
 | Library group | Responsibility |
 | --- | --- |
-| [Transforms](../modules/keke_transform) | Shared pose composition and inverse transforms for scene authoring and runtime hierarchies |
-| [Simulation](../modules/keke_world) | Game objects, typed components, [game contracts](../modules/keke_game) and optional [spatial queries](../modules/keke_spatial) |
-| [Authoring](../modules/keke_scene) | Scenes, prefabs, [asset checks](../modules/keke_assets), [OBJ import](../modules/keke_import), CPU image decoding through klvk_image and [CLI tools](../modules/keke_cli) |
-| [Graphics and UI](../modules/keke_app) | [keke_klvk renderer](../modules/keke_klvk), keke_app host and [keke_editor panels](../modules/keke_editor) |
-| [keke_dev](../development) | Sample games, executables, tests and benchmarks |
+| [Transforms](../modules/engine/keke_transform) | Shared pose composition and inverse transforms for scene authoring and runtime hierarchies |
+| [Simulation](../modules/engine/keke_world) | Game objects, typed components, [game contracts](../modules/engine/keke_game) and optional [spatial queries](../modules/engine/keke_spatial) |
+| [Authoring](../modules/engine/keke_scene) | Scenes, prefabs, [asset checks](../modules/engine/keke_assets), [OBJ import](../modules/engine/keke_import), CPU image decoding through klvk_image and [CLI tools](../modules/engine/keke_cli) |
+| [Graphics and UI](../modules/engine/keke_app) | [keke_klvk renderer](../modules/engine/keke_klvk), keke_app host and [keke_editor panels](../modules/engine/keke_editor) |
+| [keke_games](../modules/games) | Sample gameplay, shared example helpers and per-game editor, player and CLI targets |
+| [keke_tests](../modules/tests) | Engine tests, soak checks and benchmarks |
 
-A [World](../modules/keke_world/code/public/keke_world/world.hpp) owns a hierarchy of game objects. Objects own components. Use handles across lifetime changes and defer structural edits during updates. Preview prepares a world without starting gameplay. The [game interface](../modules/keke_game/code/public/keke_game/game.hpp) keeps simulation independent of the graphics API. A consumer can link just `keke_world`.
+A [World](../modules/engine/keke_world/code/public/keke_world/world.hpp) owns a hierarchy of game objects. Objects own components. Use handles across lifetime changes and defer structural edits during updates. Preview prepares a world without starting gameplay. The [game interface](../modules/engine/keke_game/code/public/keke_game/game.hpp) keeps simulation independent of the graphics API. A consumer can link just `keke_world`.
 
 ## Simulation time
 
 Play and the standalone player run at 60 simulation ticks per second. Each frame runs at most five ticks. The Profiler shows the number of whole ticks discarded during the current Play session. Pausing clears pending input and fractional time. Headless scenarios advance exactly the requested number of ticks.
 
-Use [FixedInput](../modules/keke_game/code/public/keke_game/fixed_input.hpp) to drive a game from elapsed nanoseconds. Supply key changes in chronological order relative to the frame start. A change exactly on a tick boundary applies to the following tick. A short tap sets both `Pressed` and `Released` while `Down` stays false. The desktop host samples Kiki once per frame. For reproducible gameplay, use [tick-based scenarios](../.agents/skills/keke-game-testing/SKILL.md).
+Use [FixedInput](../modules/engine/keke_game/code/public/keke_game/fixed_input.hpp) to drive a game from elapsed nanoseconds. Supply key changes in chronological order relative to the frame start. A change exactly on a tick boundary applies to the following tick. A short tap sets both `Pressed` and `Released` while `Down` stays false. The desktop host samples Kiki once per frame. For reproducible gameplay, use [tick-based scenarios](../.agents/skills/keke-game-testing/SKILL.md).
 
 ## Authoring and recovery
 

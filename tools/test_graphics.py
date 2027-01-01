@@ -49,6 +49,11 @@ def main():
         apis = subprocess.check_output([host, "--built-apis"], text=True, timeout=15)
         assert json.loads(apis) == list(enabled), apis
     with tempfile.TemporaryDirectory() as directory:
+        default = subprocess.check_output(
+            [editor.resolve(), "--klvk", "graphics", "--json", "--api", enabled[0]],
+            cwd=directory, text=True, timeout=30,
+        )
+        assert json.loads(default)["accepted"], default
         # A partial rebuild can leave a player from an earlier configuration.
         stale = Path(directory) / "stale"
         stale.mkdir()
@@ -62,7 +67,7 @@ def main():
         assert rejected.returncode and "Graphics configuration changed" in rejected.stderr, rejected
         assert not destination.exists()
         scene = Path(directory) / "scene.json"
-        shutil.copyfile(ROOT / "development/examples" / GAME / "content" / GAME / "scene.json", scene)
+        shutil.copyfile(ROOT / "modules/games/drift_orchard/gameplay/content" / GAME / "scene.json", scene)
         settings = scene.with_name("rendering.json")
         for backend in enabled:
             report = probe(player, scene, "--api", backend, "--features", "wireframe=disabled")

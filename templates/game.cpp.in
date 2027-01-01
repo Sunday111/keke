@@ -14,28 +14,6 @@ namespace keke
 {
 namespace
 {
-class Spinner final : public Component
-{
-public:
-    float angular_speed = 1.5f;
-    float angle = 0.f;
-
-private:
-    void OnFixedUpdate(const FixedStep& step) override { angle += angular_speed * step.Seconds(); }
-};
-
-ComponentSchema<Spinner> SpinnerSchema()
-{
-    ComponentSchema<Spinner> schema("spinner");
-    schema.Field<&Spinner::angular_speed>("angular_speed", "Angular speed", {.unit = "rad/s"});
-    schema.Check(
-        [](const Spinner& spinner)
-        {
-            if (std::abs(spinner.angular_speed) > 20.f) throw std::invalid_argument("Angular speed exceeds 20 rad/s");
-        });
-    return schema;
-}
-
 class Movement final : public Component
 {
 public:
@@ -43,8 +21,8 @@ public:
 
     void Read(const Input& input)
     {
-        const float x = input.Down(Key::D) - input.Down(Key::A);
-        const float y = input.Down(Key::W) - input.Down(Key::S);
+        const auto x = static_cast<float>(input.Down(Key::D) - input.Down(Key::A));
+        const auto y = static_cast<float>(input.Down(Key::W) - input.Down(Key::S));
         velocity_ = @VELOCITY@ * (speed_ / std::max(1.f, std::hypot(x, y)));
     }
 
@@ -82,12 +60,18 @@ public:
         for (const auto& source : scene.objects)
         {
             if (!source.parent.empty())
+            {
                 objects.at(source.id)->Reparent(objects.at(source.parent), ReparentPolicy::KeepLocal);
+            }
         }
         if (mode == GameMode::Preview)
+        {
             world_.PreparePreview();
+        }
         else
+        {
             world_.Start();
+        }
     }
 
     void Tick(const Input& input) override
@@ -109,38 +93,38 @@ public:
             const float angle = spinner ? spinner->angle : 0.f;
 @DRAW@
         };
-        frame.labels.push_back({{24, 24}, Inspect().message});
+        frame.labels.push_back({.position = {24, 24}, .text = Inspect().message});
         draw(*goal_, {1.f, .65f, .12f, 1.f});
         draw(movement_->Owner(), {.18f, .86f, .8f, 1.f});
     }
 
-    std::optional<V3> PositionOf(std::string_view id) const override
+    [[nodiscard]] std::optional<V3> PositionOf(std::string_view id) const override
     {
         auto found = objects.find(id);
         if (found == objects.end()) return {};
         return @VISUAL_POSITION@;
     }
 
-    Status Inspect() const override
+    [[nodiscard]] Status Inspect() const override
     {
-        if (won_) return {Outcome::Won, 1, "Beacon reached!"};
-        return {Outcome::Running, 0, "Move with WASD to reach the gold beacon"};
+        if (won_) return {.outcome = Outcome::Won, .score = 1, .message = "Beacon reached!"};
+        return {.outcome = Outcome::Running, .score = 0, .message = "Move with WASD to reach the gold beacon"};
     }
 
 private:
     static @VECTOR@ Position(const GameObject& object) { return object.GetComponent<@TRANSFORM@>().WorldPosition(); }
 
     World world_;
-    std::map<std::string, GameObject*, std::less<>> objects;
+    std::map<std::string, GameObject*, std::less<>> objects{};
     GameObject* goal_{};
     Movement* movement_{};
     bool won_{};
 };
 }  // namespace
 
-void RegisterGameSchema()
+void Spinner::OnFixedUpdate(const FixedStep& step)
 {
-    RegisterComponentSchema(SpinnerSchema());
+    angle += angular_speed * step.Seconds();
 }
 
 std::unique_ptr<Game> CreateGame(const Scene& scene, std::uint64_t, GameMode mode)

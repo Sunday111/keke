@@ -206,8 +206,9 @@ def main():
     if options.cycles < 1:
         parser.error("Use a positive number of cycles")
     with tempfile.TemporaryDirectory(prefix="keke-desktop-") as scratch:
-        for slug in ("keke_drift_orchard_example", "keke_lantern_vault_example", "keke_switchyard_example", "keke_snake_example", "keke_emberwing_example", "keke_twinforge_example"):
-            source = ROOT / "development/examples" / slug / "content" / slug
+        for name in ("drift_orchard", "lantern_vault", "switchyard", "snake", "emberwing", "twinforge"):
+            slug = f"keke_{name}_example"
+            source = ROOT / "modules/games" / name / "gameplay/content" / slug
             scene = copytree(source, Path(scratch) / slug, ignore=ignore_patterns(".keke")) / "scene.json"
             for host in ("editor", "player"):
                 executable = options.bin.resolve() / f"{slug}_{host}"

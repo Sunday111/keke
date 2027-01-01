@@ -1,5 +1,5 @@
 {
-    "modules_dir": "modules",
+    "modules_dir": "modules/engine",
     "dependencies": {
         "packages": [
             {

@@ -1,0 +1,17 @@
+{
+    "ModuleType": "Library",
+    "ExtraCMakeFiles": ["hot_reload"],
+    "Dependencies": {
+        "Public": [
+            "keke_scene",
+            "kiki"
+        ],
+        "Private": [
+            "keke_scene_assets",
+            "keke_klvk",
+            "keke_app",
+            "keke_assets",
+            "klvk_rhi"
+        ]
+    }
+}
