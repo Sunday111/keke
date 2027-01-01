@@ -1,5 +1,6 @@
 {
     "ModuleType": "Library",
+    "ExtraCMakeFiles": ["projects"],
     "Dependencies": {
         "Public": ["keke_core", "keke_scene"]
     }

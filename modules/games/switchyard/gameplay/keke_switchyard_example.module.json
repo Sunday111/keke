@@ -5,7 +5,9 @@
             "keke_game",
             "keke_world"
         ],
-        "Private": []
+        "Private": [
+            "keke_module"
+        ]
     },
     "CopyDirectoriesAfterBuild": [
         "content"

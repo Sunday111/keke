@@ -1,6 +1,6 @@
 # Static module lifetime
 
-`keke_module` is a CPU library. Construct `keke::Engine` with an ordered list of resident factories and an optional gameplay factory. An empty engine is valid. Each factory returns one owned module with a distinct, nonzero reflected ID. The caller puts providers before consumers.
+`keke_module` is a CPU library. Construct `keke::Engine` with a `Composition` containing ordered residents and an optional gameplay factory. An empty engine is valid. Each factory returns one owned module with a distinct, nonzero reflected ID. The caller puts providers before consumers.
 
 The engine constructs every module, then calls `Register` on residents. Publish interfaces with `registration.Provide<Audio>(*this)` and schemas with `registration.RegisterSchema(schema)`. The registry borrows the adjusted interface address. Keep it valid until shutdown. Registration closes before the first `Start`.
 
@@ -9,3 +9,26 @@ In `Start`, obtain services with `context.Require<Audio>()` and read scenes with
 Destroy the engine after all external scene work has stopped. The engine calls `Stop` on successfully started modules in reverse order, then destroys all modules in reverse order. It removes each module’s service and schema registrations immediately before its destruction. The same sequence runs if construction, registration or startup throws. A failing module releases partially acquired resources in its destructor. Retained scenes lose access to the stopped engine's custom schema callbacks.
 
 Run `yae run keke_module_tests` to exercise two independent engines, service lookup, scene registration and failure cleanup.
+
+## Static projects
+
+A version 2 `game.keke.json` names the gameplay target in `game`, the scene relative to the manifest in `scene`, and lists explicit resident roots in `modules` and editor roots in `editorModules`. Switchyard is the reference project. The CLI uses the source scene. Keep the standalone default in `content/<game>/scene.json`.
+
+Place `<target>.keke.json` beside a configured static library's YAE manifest. Use `{"kind": "gameplay", "target": "my_game"}` for gameplay. Export `extern "C" keke::GameModule* Make_my_game()` returning a new module owned by the engine. A resident factory named `keke::Make_<target>()` returns `std::unique_ptr<keke::Module>`.
+
+For example, a CPU provider could declare
+
+```json
+{
+    "kind": "resident",
+    "target": "silent",
+    "modes": ["cli"],
+    "provides": {"demo::Audio": "demo/audio.hpp"}
+}
+```
+
+Declare `"requires": ["demo::Audio"]` on the consumer. The public header supplies the interface and its reflection with the full name and stable GUID. Exactly one configured provider must match each requested service in each mode. Modes are `player`, `cli` and `editor`. Omit `modes` for portable CPU modules. Limit device providers to desktop modes. Ordinary libraries need no companion. Link interface headers through YAE so gameplay can compile against them without linking to a specific backend.
+
+Use the generated `keke_project.hpp` in the host entry point. Keep the engine alive throughout use of its host and sessions. Only services listed in the consumer's requirements are available in startup and session contexts. Run `python3 tools/test_modules.py` to check provider selection.
+
+The resolver checks configured target edges and recognised desktop libraries. It rejects unresolved CMake generator expressions in the selected graph. Mark any new device provider with explicit desktop modes. Library names alone cannot identify every third-party device implementation.

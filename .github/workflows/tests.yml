@@ -46,6 +46,7 @@ jobs:
           done
           LIBGL_ALWAYS_SOFTWARE=1 ../build/bin/keke_render_tests --api opengl
           python3 tools/test_create_game.py
+          python3 tools/test_modules.py
           python3 tools/test_cli.py
           LIBGL_ALWAYS_SOFTWARE=1 python3 tools/test_graphics.py
           python3 tools/test_desktop.py --api vulkan

@@ -114,7 +114,7 @@ Input keys stay held until replaced. Optional checks contain tick and any of out
     return root;
 }
 
-fs::path ScenePath(const clip::Result& args, std::string_view slug)
+fs::path ScenePath(const clip::Result& args, std::string_view slug, const fs::path& source_scene)
 {
     auto relative = fs::path("content") / slug / "scene.json";
     const auto staged = fs::read_symlink("/proc/self/exe").parent_path() / relative;
@@ -122,6 +122,10 @@ fs::path ScenePath(const clip::Result& args, std::string_view slug)
     if (auto supplied = args.Get("--project"))
     {
         path = fs::absolute(*supplied);
+    }
+    else if (!source_scene.empty())
+    {
+        path = source_scene;
     }
     else if (auto source = FindSourceScene(slug, "scene.json"))
     {
@@ -390,7 +394,12 @@ Json ConflictCommand(const GameHost& host, const fs::path& path, const clip::Res
     return {{"dry_run", preview}, {"diff", changes}};
 }
 
-Json Execute(const GameHost& host, std::string_view slug, const clip::Result& args, Json& result)
+Json Execute(
+    const GameHost& host,
+    const fs::path& source_scene,
+    std::string_view slug,
+    const clip::Result& args,
+    Json& result)
 {
     const auto& group = args.path.at(0);
     if (group == "schema")
@@ -408,7 +417,7 @@ Json Execute(const GameHost& host, std::string_view slug, const clip::Result& ar
         if (!components.contains(type)) throw std::invalid_argument("Unknown type " + type);
         return components.at(type);
     }
-    const auto path = ScenePath(args, slug);
+    const auto path = ScenePath(args, slug, source_scene);
     result["source"] = path.string();
     if (group == "asset") return AssetCommand(host.context, path, args, result);
     if (group == "prefab" && (args.command == "conflicts" || args.command == "resolve"))
@@ -508,7 +517,7 @@ Json Execute(const GameHost& host, std::string_view slug, const clip::Result& ar
 }
 }  // namespace
 
-int RunCli(int argc, char** argv, std::string_view slug, const GameHost& host)
+int RunCli(int argc, char** argv, std::string_view slug, const GameHost& host, const fs::path& source_scene)
 {
     const auto tokens = clip::Arguments(argc, argv);
     bool machine = std::ranges::find(tokens, "--json") != tokens.end();
@@ -536,7 +545,7 @@ int RunCli(int argc, char** argv, std::string_view slug, const GameHost& host)
             return 0;
         }
         machine = args.Contains("--json");
-        result["data"] = Execute(host, slug, args, result);
+        result["data"] = Execute(host, source_scene, slug, args, result);
         result["success"] = true;
         std::cout << result.dump(machine ? -1 : 2) << '\n';
         return 0;

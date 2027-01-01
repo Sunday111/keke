@@ -1,15 +1,16 @@
 #include <cstdint>
 #include <iostream>
 #include <keke_module/module.hpp>
+#include <source_location>
 #include <string>
 
 namespace keke::tests
 {
 namespace
 {
-void Check(bool condition)
+void Check(bool condition, std::source_location at = std::source_location::current())
 {
-    if (!condition) throw std::runtime_error("Unexpected module state");
+    if (!condition) throw std::runtime_error("Unexpected module state at line " + std::to_string(at.line()));
 }
 
 void Reject(auto action)
@@ -117,7 +118,7 @@ private:
     Trace& trace_;
 };
 
-class Consumer final : public Module, public Audio
+class Consumer final : public GameModule, public Audio
 {
 public:
     Consumer(Trace& trace, Failure failure) : trace_(trace), failure_(failure) { trace_.events += 'C'; }
@@ -162,6 +163,7 @@ public:
         trace_.stopped_with_audio = trace_.plays == 2;
         audio_ = nullptr;
     }
+    std::unique_ptr<Game> CreateGame(const Scene&, SessionContext&) override { throw std::logic_error("No game"); }
     void Play() override { throw std::runtime_error("Self lookup succeeded"); }
 
 private:
@@ -170,31 +172,123 @@ private:
     Audio* audio_{};
 };
 
-ModuleFactory Provide(Trace& trace)
+Interfaces Services()
 {
-    return [&trace]
-    {
-        return std::make_unique<Provider>(trace);
-    };
+    return {Interface<Audio>("Audio"), Interface<Counter>("Counter")};
 }
-ModuleFactory Consume(Trace& trace, Failure failure = Failure::None)
+
+Resident Provide(Trace& trace)
 {
-    return [&trace, failure]
+    return {.factory = [&trace] { return std::make_unique<Provider>(trace); }, .provides = Services()};
+}
+
+Resident Consume(Trace& trace, Failure failure = Failure::None)
+{
+    Resident spec{
+        .factory = [&trace, failure] { return std::make_unique<Consumer>(trace, failure); },
+        .needs = Services()};
+    if (failure == Failure::Duplicate || failure == Failure::Self) spec.provides = {Interface<Audio>("Audio")};
+    return spec;
+}
+
+class TestGame final : public Game
+{
+public:
+    explicit TestGame(Audio& audio) : audio_(audio) {}
+    void Tick(const Input&) override
     {
-        return std::make_unique<Consumer>(trace, failure);
-    };
+        audio_.Play();
+        ++score_;
+    }
+    void Draw(Frame&) const override {}
+    [[nodiscard]] Status Inspect() const override
+    {
+        return {.outcome = Outcome::Running, .score = score_, .message = {}};
+    }
+
+private:
+    Audio& audio_;
+    int score_{};
+};
+
+class TestModule final : public GameModule
+{
+public:
+    static constexpr auto ReflectType()
+    {
+        return refl::StaticClassTypeInfo<TestModule>(
+            "TestModule",
+            TypeId::Create("ED06BF0C-DE3E-4BF0-B55D-B33716D09117"));
+    }
+    [[nodiscard]] TypeId GetTypeId() const noexcept override { return TypeIdOf<TestModule>(); }
+    std::unique_ptr<Game> CreateGame(const Scene&, SessionContext& context) override
+    {
+        Check(context.Mode() == GameMode::Play && context.Seed() == 42);
+        Reject([&] { (void)context.Require<Counter>(); });
+        return std::make_unique<TestGame>(context.Require<Audio>());
+    }
+};
+
+class Silent final : public Module, public Audio
+{
+public:
+    static constexpr auto ReflectType()
+    {
+        return refl::StaticClassTypeInfo<Silent>("Silent", TypeId::Create("FBDA233B-2194-4977-ABD5-763208295844"));
+    }
+    [[nodiscard]] TypeId GetTypeId() const noexcept override { return TypeIdOf<Silent>(); }
+    void Register(ModuleRegistration& registration) override { registration.Provide<Audio>(*this); }
+    void Play() override {}
+};
+
+int Play(Resident provider)
+{
+    Engine engine(
+        {.residents = {std::move(provider)},
+         .gameplay = [] { return std::make_unique<TestModule>(); },
+         .needs = {Interface<Audio>("Audio")}});
+    auto game = engine.Host().factory({}, 42, GameMode::Play);
+    game->Tick({});
+    return game->Inspect().score;
 }
 
 void Test()
 {
+    Trace desktop;
+    const auto score = Play(Provide(desktop));
+    Check(score == 1 && desktop.plays == 1);
+    Check(
+        Play({.factory = [] { return std::make_unique<Silent>(); }, .provides = {Interface<Audio>("Audio")}}) == score);
+    Reject([] { (void)Interface<Audio>("Other"); });
+    auto incomplete = Provide(desktop);
+    incomplete.provides.clear();
+    Reject([&] { Engine engine({.residents = {incomplete}}); });
+    auto wrong = Consume(desktop);
+    wrong.needs.front().id = TypeId{};
+    Reject([&] { Engine engine({.residents = {Provide(desktop), wrong}}); });
+    GameHost expired;
+    std::unique_ptr<Game> stale;
+    {
+        Engine temporary(
+            {.residents = {Provide(desktop)},
+             .gameplay = [] { return std::make_unique<TestModule>(); },
+             .needs = {Interface<Audio>("Audio")}});
+        expired = temporary.Host();
+        stale = expired.factory({}, 42, GameMode::Play);
+    }
+    Reject([&] { stale->Tick({}); });
+    Reject([&] { expired.factory({}, 42, GameMode::Play); });
     Engine empty;
     Check(ObjectSchema(empty.Scenes()).at("components").empty());
     Trace first, second;
     {
-        Engine one({Provide(first), Consume(first)});
+        Engine one({.residents = {Provide(first), Consume(first)}});
         Check(first.events == "PCRSAB");
         {
-            Engine two({Provide(second)}, Consume(second));
+            Engine two(
+                {.residents = {Provide(second)},
+                 .gameplay = [&second] { return std::make_unique<Consumer>(second, Failure::None); },
+                 .needs = Services()});
             Check(second.events == "PCRAB");
             Check(first.scenes != second.scenes);
         }
@@ -209,22 +303,22 @@ void Test()
     for (auto failure : {Failure::Duplicate, Failure::Register, Failure::Start})
     {
         Trace trace;
-        Reject([&] { Engine engine({Provide(trace), Consume(trace, failure)}); });
+        Reject([&] { Engine engine({.residents = {Provide(trace), Consume(trace, failure)}}); });
         Check(trace.events == (failure == Failure::Start ? "PCRSABacp" : "PCRScp"));
         Check(trace.released_before_destruction && trace.cleanup == "CcPp");
         Check(ObjectSchema(trace.scenes).at("components").empty());
     }
     Trace missing, late, self, duplicate;
-    Reject([&] { Engine engine({Consume(missing)}); });
-    Check(missing.events == "CSBc");
-    Reject([&] { Engine engine({Consume(late), Provide(late)}); });
-    Check(late.events == "CPSRBpc");
-    Reject([&] { Engine engine({Consume(self, Failure::Self)}); });
-    Check(self.events == "CSBc");
-    Reject([&] { Engine engine({Provide(duplicate), Provide(duplicate)}); });
+    Reject([&] { Engine engine({.residents = {Consume(missing)}}); });
+    Check(missing.events == "CSc");
+    Reject([&] { Engine engine({.residents = {Consume(late), Provide(late)}}); });
+    Check(late.events == "CPSRpc");
+    Reject([&] { Engine engine({.residents = {Consume(self, Failure::Self)}}); });
+    Check(self.events == "CSc");
+    Reject([&] { Engine engine({.residents = {Provide(duplicate), Provide(duplicate)}}); });
     Check(duplicate.events == "PPpp");
-    Reject([] { Engine engine({ModuleFactory{}}); });
-    Reject([] { Engine engine({[] { return std::unique_ptr<Module>{}; }}); });
+    Reject([] { Engine engine({.residents = {Resident{}}}); });
+    Reject([] { Engine engine({.residents = {{.factory = [] { return std::unique_ptr<Module>{}; }}}}); });
 }
 }  // namespace
 }  // namespace keke::tests
