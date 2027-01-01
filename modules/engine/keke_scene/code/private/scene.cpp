@@ -1045,16 +1045,36 @@ SceneRegistration::~SceneRegistration() = default;
 SceneContext SceneRegistration::Finish()
 {
     if (!pending_) throw std::logic_error("Scene registration closed");
-    return {std::move(pending_)};
+    std::shared_ptr<SceneBindings> bindings(std::move(pending_));
+    published_ = bindings;
+    return bindings;
+}
+
+void SceneRegistration::RemoveSince(std::size_t count) noexcept
+{
+    auto published = published_.lock();
+    auto* bindings = pending_ ? pending_.get() : published.get();
+    while (keys_.size() > count)
+    {
+        if (bindings) bindings->types.erase(keys_.back());
+        keys_.pop_back();
+    }
 }
 
 void SceneRegistration::Add(schema_detail::Binding binding)
 {
     if (!pending_) throw std::logic_error("Scene registration closed");
     auto key = binding.description.at("name").get<std::string>();
-    if (!pending_->types.emplace(key, std::move(binding)).second)
+    auto [it, inserted] = pending_->types.emplace(key, std::move(binding));
+    if (!inserted) throw std::invalid_argument("Duplicate component " + key);
+    try
     {
-        throw std::invalid_argument("Duplicate component " + key);
+        keys_.push_back(std::move(key));
+    }
+    catch (...)
+    {
+        pending_->types.erase(it);
+        throw;
     }
 }
 

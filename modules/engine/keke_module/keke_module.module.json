@@ -1,0 +1,6 @@
+{
+    "ModuleType": "Library",
+    "Dependencies": {
+        "Public": ["keke_core", "keke_scene"]
+    }
+}
