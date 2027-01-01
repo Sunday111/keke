@@ -9,12 +9,12 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-EXAMPLES = ROOT / "development/examples"
-GAMES = ("keke_drift_orchard_example", "keke_lantern_vault_example", "keke_switchyard_example", "keke_snake_example", "keke_emberwing_example", "keke_twinforge_example")
+EXAMPLES = ROOT / "modules/games"
+GAMES = ("drift_orchard", "lantern_vault", "switchyard", "snake", "emberwing", "twinforge")
 
 
 def run(cli, *args, status=0):
-    process = subprocess.run([cli, *args, "--json"], capture_output=True, text=True, timeout=30)
+    process = subprocess.run([cli, *args, "--json"], cwd=ROOT, capture_output=True, text=True, timeout=30)
     reply = json.loads(process.stdout)
     if process.returncode != status or reply["success"] != (status == 0) or reply["version"] != 1:
         raise AssertionError((process.args, process.returncode, reply, process.stderr))
@@ -24,16 +24,19 @@ def run(cli, *args, status=0):
 
 
 def scenarios(bin_dir):
-    for game in GAMES:
+    for name in GAMES:
+        game = f"keke_{name}_example"
         cli = bin_dir / f"{game}_cli"
-        project = EXAMPLES / game / "content" / game / "scene.json"
-        run(cli, "validate", "--project", project)
-        files = sorted((EXAMPLES / game / "tests").glob("*.json"))
+        project = EXAMPLES / name / "gameplay/content" / game / "scene.json"
+        source = Path(run(cli, "validate")["source"])
+        if source != project:
+            raise AssertionError(f"{game} selected {source} instead of {project}")
+        files = sorted((EXAMPLES / name / "tests").glob("*.json"))
         if not files:
             raise AssertionError(f"No scenarios for {game}")
         for scenario in files:
             run(cli, "scenario", "run", scenario, "--project", project)
-        alternate = sorted((EXAMPLES / game / "tests/alternate").glob("*.json"))
+        alternate = sorted((EXAMPLES / name / "tests/alternate").glob("*.json"))
         for scenario in alternate:
             run(cli, "scenario", "run", scenario, "--project", project.with_name(scenario.name))
         print(f"{game} passed {len(files) + len(alternate)} scenarios")
@@ -43,7 +46,7 @@ def transactions(bin_dir, temp):
     cli = bin_dir / "keke_drift_orchard_example_cli"
     scene = temp / "scene.json"
     request = temp / "changes.json"
-    shutil.copyfile(EXAMPLES / "keke_drift_orchard_example/content/keke_drift_orchard_example/scene.json", scene)
+    shutil.copyfile(EXAMPLES / "drift_orchard/gameplay/content/keke_drift_orchard_example/scene.json", scene)
 
     def call(*args, status=0):
         return run(cli, *args, "--project", scene, status=status)
@@ -111,7 +114,7 @@ def prefabs(bin_dir, temp):
     scene = temp / "scene.json"
     request = temp / "changes.json"
     for operation in ("revert", "apply_override", "unpack"):
-        shutil.copyfile(EXAMPLES / "keke_lantern_vault_example/content/keke_lantern_vault_example/scene.json", scene)
+        shutil.copyfile(EXAMPLES / "lantern_vault/gameplay/content/keke_lantern_vault_example/scene.json", scene)
         request.write_text(json.dumps({"version": 1, "operations": [{"op": operation, "object": "ice/case"}]}))
         run(cli, "prefab", "inspect", "Lantern", "--project", scene)
         apply = ("scene", "apply", request, "--project", scene)
@@ -120,7 +123,7 @@ def prefabs(bin_dir, temp):
         if commit["revision"] == preview["revision"] or commit["data"]["diff"] != preview["data"]["diff"]:
             raise AssertionError(f"Invalid prefab change for {operation}")
         run(cli, "validate", "--project", scene)
-    source = EXAMPLES / "keke_lantern_vault_example/content/keke_lantern_vault_example/scene.json"
+    source = EXAMPLES / "lantern_vault/gameplay/content/keke_lantern_vault_example/scene.json"
     doc = json.loads(source.read_text())
     properties = doc["prefabs"]["Lens"]["objects"][0]["properties"]
     properties["intensity"] = 2
@@ -225,7 +228,7 @@ def prefab_structure(bin_dir, temp):
     cli = bin_dir / "keke_lantern_vault_example_cli"
     scene = temp / "scene.json"
     request = temp / "changes.json"
-    source = EXAMPLES / "keke_lantern_vault_example/content/keke_lantern_vault_example/scene.json"
+    source = EXAMPLES / "lantern_vault/gameplay/content/keke_lantern_vault_example/scene.json"
     doc = json.loads(source.read_text())
     doc["prefabs"]["Lantern"]["objects"].append({"id": "bracket", "name": "Bracket", "parent": "case"})
     scene.write_text(json.dumps(doc))
@@ -272,7 +275,7 @@ def assets(bin_dir, temp):
     cli = bin_dir / "keke_lantern_vault_example_cli"
     content = temp / "content" / "keke_lantern_vault_example"
     content.mkdir(parents=True)
-    source = EXAMPLES / "keke_lantern_vault_example/content/keke_lantern_vault_example"
+    source = EXAMPLES / "lantern_vault/gameplay/content/keke_lantern_vault_example"
     scene = content / "scene.json"
     shutil.copyfile(source / "scene.json", scene)
     shutil.copyfile(source / "arch.obj", content / "arch.obj")
@@ -299,7 +302,7 @@ def assets(bin_dir, temp):
 
 def migrate_assets(bin_dir, temp):
     cli = bin_dir / "keke_lantern_vault_example_cli"
-    source = EXAMPLES / "keke_lantern_vault_example/content/keke_lantern_vault_example"
+    source = EXAMPLES / "lantern_vault/gameplay/content/keke_lantern_vault_example"
     content = temp / "migration" / "content" / source.name
     content.mkdir(parents=True)
     scene = content / "scene.json"

@@ -25,7 +25,58 @@ Select an object in **Hierarchy**, change its position in **Inspector**, then pr
 
 Use the wheel to zoom, middle-drag to pan, right-drag to orbit in 3D, **F** to focus and **Home** to reset the camera. Use **Content** to assign an image or OBJ to a selected object. Save with **Ctrl+S**, undo with **Ctrl+Z** and redo with **Ctrl+Y**. If you cancel a window close with unsaved work, use **Ctrl+Q** to request it again.
 
-The editor selects one object at a time. A Play snapshot excludes external files and binaries. Edit source content in [development/examples](../development/examples). The build may replace staged files under `../build/bin/content`.
+The editor selects one object at a time. A Play snapshot excludes external files and binaries. Edit source content in [modules/games](../modules/games). The build may replace staged files under `../build/bin/content`.
+
+## Default editor scene
+
+Each editor is built with the path to its game's `game.keke.json`. At launch it
+reads the `scene` field relative to that manifest, independently of the working
+directory. For [Switchyard](../modules/games/switchyard/game.keke.json), set
+`scene` to `gameplay/content/keke_switchyard_example/reversal.json` to open
+Reversal Point by default. Changing the field takes effect at the next launch
+without rebuilding. Use `--project FILE` for a one-off override.
+
+## Reload gameplay C++
+
+Hot reload is optional. Use Linux x86-64, Ninja and an LLVM development installation
+with the shared LLVM library and its CMake package (tested with LLVM 23).
+From the Keke checkout, configure once and launch the editor.
+
+```sh
+yae configure -- -DKEKE_HOT_RELOAD=ON
+yae run keke_switchyard_example_editor
+```
+
+Save a gameplay source file such as
+`modules/games/switchyard/gameplay/code/private/draw.cpp`. The editor watches
+the gameplay module recursively for `.cpp` and `.hpp` files. You can add, edit,
+rename or remove files, including files in new subdirectories. CMake updates the
+gameplay target when its source list changes. The toolbar shows
+**Reload pending** until 500 ms after the last detected edit, then **Building C++...**
+while Ninja rebuilds affected objects and LLVM links the whole game in memory.
+Saving again during a build discards its result and queues one fresh build.
+Automatic builds wait for the standalone player to exit and prefab conflicts to
+be resolved. **Reload C++** remains available for manual retries when idle.
+Keep the build directory and source checkout available.
+Preview refreshes from the unsaved draft. Play restarts from the draft and seed,
+retaining pause state. The scene **Reload** button still reads the saved scene.
+
+Failed builds, missing symbols and rejected game construction leave the previous
+game active. See the launching terminal for diagnostics. Only load trusted code.
+A native crash can terminate the editor. Game-owned threads and callbacks must
+finish before their game is destroyed. Keep persistent state in the game instance.
+
+Rebuild and restart for engine, editor, registered schema or panel changes,
+including helpers used by panels. Ninja dependency timestamps guard shared
+headers and resident objects. They cannot detect changed authoring logic inside
+a gameplay-only file. Call new code from gameplay explicitly. An unreferenced
+object file may never run its global initialisers. Use YAE to regenerate the
+committed CMake files after changing the source list. The CLI and standalone
+player require their own rebuilds.
+
+Run `python3 tools/test_hot_reload.py` from the Keke checkout to test source
+discovery and removal with a small Ninja build.
+To disable hot reload, run `yae configure -- -DKEKE_HOT_RELOAD=OFF` and rebuild.
 
 ## Editor layout
 
@@ -51,7 +102,7 @@ An explicit API requires a compatible device for that API. Use `--api auto` to r
 ```sh
 yae build keke_drift_orchard_example_cli
 ../build/bin/keke_drift_orchard_example_cli --help
-../build/bin/keke_drift_orchard_example_cli scenario run development/examples/keke_drift_orchard_example/tests/win.json --json
+../build/bin/keke_drift_orchard_example_cli scenario run modules/games/drift_orchard/tests/win.json --json
 ```
 
 The CLI reads saved files. Use revision checks when applying changes. [AGENTS.md](../AGENTS.md) indexes the repository skills for authors and agents, including scene editing, testing and visual debugging.

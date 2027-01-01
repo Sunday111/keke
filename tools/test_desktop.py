@@ -171,10 +171,10 @@ def check_settings(executable, scene, directory, graphics):
         if json.loads(settings.read_text())["backend"] != "unknown":
             raise AssertionError("Safe mode rewrote the project file")
         if executable.name.endswith("_editor"):
-            result = subprocess.run([executable, "--klvk", "graphics", "--json", *graphics], cwd=directory,
-                                    timeout=60, capture_output=True, text=True)
-            if not result.returncode or json.loads(result.stdout)["accepted"]:
-                raise AssertionError("An unresolved editor project must produce a JSON rejection")
+            default_probe = [executable, "--klvk", "graphics", "--json", *graphics]
+            default = subprocess.check_output(default_probe, cwd=directory, timeout=60, text=True)
+            if not json.loads(default)["accepted"]:
+                raise AssertionError("The editor must resolve its manifest scene without --project")
             settings.write_bytes(scene.read_bytes())
             result = subprocess.run([executable, "--project", settings, "--klvk", "graphics", "--json",
                                      "--safe-graphics", *graphics], cwd=directory, timeout=60,
@@ -188,7 +188,10 @@ def check_settings(executable, scene, directory, graphics):
             (authored / "scene.json").write_bytes(scene.read_bytes())
             (authored / "rendering.json").write_text(json.dumps(
                 dict(version=1, features=dict(wireframe="disabled"))))
-            result = subprocess.run([executable, "--klvk", "graphics", "--json", *graphics], cwd=directory,
+            implicit = subprocess.check_output(default_probe, cwd=directory, timeout=60, text=True)
+            if json.loads(implicit)["features"] != json.loads(default)["features"]:
+                raise AssertionError("Working directory content overrode the manifest scene")
+            result = subprocess.run([executable, "--project", authored / "scene.json", "--klvk", "graphics", "--json", *graphics], cwd=directory,
                                     timeout=60, check=True, capture_output=True, text=True)
             if json.loads(result.stdout)["features"]["wireframe"]["reason"] != "Disabled by configuration":
                 raise AssertionError("Editor probe ignored authored settings")
@@ -206,8 +209,9 @@ def main():
     if options.cycles < 1:
         parser.error("Use a positive number of cycles")
     with tempfile.TemporaryDirectory(prefix="keke-desktop-") as scratch:
-        for slug in ("keke_drift_orchard_example", "keke_lantern_vault_example", "keke_switchyard_example", "keke_snake_example", "keke_emberwing_example", "keke_twinforge_example"):
-            source = ROOT / "development/examples" / slug / "content" / slug
+        for name in ("drift_orchard", "lantern_vault", "switchyard", "snake", "emberwing", "twinforge"):
+            slug = f"keke_{name}_example"
+            source = ROOT / "modules/games" / name / "gameplay/content" / slug
             scene = copytree(source, Path(scratch) / slug, ignore=ignore_patterns(".keke")) / "scene.json"
             for host in ("editor", "player"):
                 executable = options.bin.resolve() / f"{slug}_{host}"

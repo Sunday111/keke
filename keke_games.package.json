@@ -1,0 +1,6 @@
+{
+    "modules_dir": "modules/games",
+    "dependencies": {
+        "packages": []
+    }
+}

@@ -1,0 +1,277 @@
+#include <array>
+#include <clip/command.hpp>
+#include <edt/functional/on_scope_leave.hpp>
+#include <iostream>
+#include <keke_klvk/projection.hpp>
+#include <keke_klvk/renderer.hpp>
+#include <keke_scene/visuals.hpp>
+#include <keke_scene_assets/resolver.hpp>
+#include <klvk/application.hpp>
+#include <klvk/filesystem/filesystem.hpp>
+#include <klvk/image/image_decoder.hpp>
+#include <klvk/rhi/vertex_stream.hpp>
+#include <klvk_rhi/policy.hpp>
+#include <optional>
+#include <random>
+#include <stdexcept>
+
+namespace keke::tests
+{
+namespace
+{
+namespace fs = std::filesystem;
+
+void Require(bool condition, const char* diagnostic)
+{
+    if (!condition) throw std::runtime_error(diagnostic);
+}
+
+void CheckVisuals(Frame& frame, const fs::path& root, const AssetId& texture, const AssetId& model)
+{
+    Scene scene;
+    scene.objects.resize(3);
+    auto& group = scene.objects[0];
+    group.id = "group";
+    group.position = {1, 2, 0};
+    group.enabled = false;
+    auto& sprite = scene.objects[1];
+    sprite.parent = group.id;
+    sprite.id = "badge";
+    sprite.position = {-5, -5, 0};
+    sprite.visual = Visual{
+        .kind = VisualKind::Sprite,
+        .asset = {},
+        .scale = {2, 1, 1},
+        .rotation = 0.5f,
+        .tint = {1, 1, 1, 1},
+        .asset_id = texture};
+    auto& mesh = scene.objects[2];
+    mesh.parent = group.id;
+    mesh.id = "mesh";
+    mesh.position = {-5, -2, 0};
+    mesh.visual = Visual{
+        .kind = VisualKind::Mesh,
+        .asset = {},
+        .scale = {3, 3, 3},
+        .rotation = 0.2f,
+        .tint = {1, 1, 1, 1},
+        .asset_id = model};
+    const auto paths = ResolveVisualAssets(scene, root);
+    Require(paths.at(1) == "moved/blue.ppm" && paths.at(2) == "moved/panel.obj", "ID did not follow source");
+    AppendVisuals(frame, scene, root, nullptr, paths);
+    Require(frame.sprites.size() == 3 && frame.boxes.size() == 3, "Inactive child still visible");
+    group.enabled = true;
+    AppendVisuals(frame, scene, root, nullptr, paths);
+    Require(frame.sprites.size() == 4 && frame.boxes.size() == 4, "Missing visuals");
+    const auto& badge = frame.sprites.back();
+    Require(
+        badge.center == V2{320, 600} && badge.size == V2{160, 80} && badge.angle < 0.f,
+        "Incorrect sprite transform");
+    Require(frame.boxes.back().center == V3{-4, 0, 0} && frame.boxes.back().yaw > 0.f, "Incorrect mesh transform");
+    group.scale = {2, 3, 1};
+    group.rotation = {.xyz = {0, 0, 1}, .w = 1};
+    Frame transformed;
+    AppendVisuals(transformed, scene, root, nullptr, paths);
+    sprite.visual->asset_id.reset();
+    const auto& rotated = transformed.sprites.front();
+    Require((rotated.center - SpritePosition({16, -8, 0})).Length() < .001f, "Parent rotation lost");
+    Require(std::abs(rotated.Model().x.y() + 320.f * std::cos(.5f)) < .001f, "Sprite axes lost");
+    Require((transformed.boxes.front().center - V3{7, -8, 0}).Length() < .001f, "Mesh position lost");
+    for (const char* rejected : {"../image.ppm", "/root.png", "mesh.obj", "icons/./file.png"})
+    {
+        sprite.visual->asset = rejected;
+        try
+        {
+            ValidateVisual(*sprite.visual);
+        }
+        catch (const std::invalid_argument&)
+        {
+            continue;
+        }
+        throw std::runtime_error("Unexpected sprite asset accepted");
+    }
+}
+
+class RenderTest final : public klvk::Application
+{
+public:
+    explicit RenderTest(fs::path content) : content_(std::move(content)) {}
+
+private:
+    [[nodiscard]] klvk::rhi::Requirements GetGraphicsRequirements() const override { return Renderer::Requirements(); }
+
+    void Initialize() override
+    {
+        klvk::Application::Initialize();
+        renderer_ = std::make_unique<Renderer>(*this, content_);
+        graphics_.emplace(*this);
+        stream_.emplace(*graphics_);
+        Catalogue catalogue(content_ / "level");
+        texture_.value = catalogue.Import("blue.ppm").id;
+        model_.value = catalogue.Import("panel.obj").id;
+        catalogue.Move(texture_.value, "moved/blue.ppm");
+        catalogue.Move(model_.value, "moved/panel.obj");
+    }
+
+    void Tick() override
+    {
+        const auto slot = GetFrameInFlightIndex();
+        std::array<std::byte, 2048> bytes{};
+        const auto& first = stream_->Upload(std::span{bytes}.first(32));
+        const auto& second = stream_->Upload(std::span{bytes}.first(warmed_[slot] ? 32u : bytes.size()));
+        Require(
+            &first != &second && first.Size() >= 32 && second.Size() >= bytes.size(),
+            "Concurrent uploads lost storage or capacity");
+        warmed_[slot] = true;
+        Frame frame{};
+        frame.boxes.push_back({.center = {0, 0, 0}, .size = {3, 3, 3}, .color = {0, 1, 1, 1}, .yaw = 0.4f});
+        frame.boxes.push_back(
+            {.center = {4, 0, 0},
+             .size = {3, 3, 3},
+             .color = {1, 0, 0, 1},
+             .yaw = 0.f,
+             .texture = {},
+             .mesh = "panel.obj"});
+        frame.boxes.push_back({.center = {0, 5, -4}, .size = {3, 3, 3}, .color = {1, 0, 0, 1}});
+        frame.sprites.push_back({.center = {150, 150}, .size = {180, 180}, .color = {1, 0, 0, 1}});
+        frame.sprites.push_back(
+            {.center = {290, 150}, .size = {180, 180}, .color = {1, 1, 1, 1}, .angle = 0.4f, .texture = "blue.ppm"});
+        frame.sprites.push_back({.center = {440, 150}, .size = {180, 180}, .color = {0, 1, 0, 1}});
+
+        CheckVisuals(frame, content_ / "level", texture_, model_);
+        frame.sprites.push_back(
+            {.center = {1030, 150},
+             .size = {150, 150},
+             .color = {1, 1, 1, 1},
+             .angle = 0.f,
+             .texture = "quadrants.ppm"});
+        // Same geometry and texture, so the translucent sprite is a second instance in the same draw.
+        frame.sprites.push_back({.center = {900, 500}, .size = {100, 100}, .color = {1, 0, 0, 1}});
+        frame.sprites.push_back({.center = {900, 500}, .size = {100, 100}, .color = {0, 1, 0, 0.5f}});
+        const V2 offset{50, 70};
+        const V2 size{550, 300};
+        const Projection projection{frame, offset, size};
+        const V3 vertex{5.5f, 0.f, 1.5f};
+        const V2 pixel = projection.Project(vertex).value();
+        Require(
+            (projection.Ray(pixel) - (vertex - frame.eye).Normalized()).Length() < 1.e-4f,
+            "Invalid perspective ray");
+        Require(projection.Pick(frame.boxes, projection.Project({0, 0, 0}).value()) == 0, "Expected nearest box");
+        Require(!projection.Pick(frame.boxes, {0, 0}), "Picked outside the view");
+        renderer_->Draw(frame, offset, size);
+        if (++tick_ == 5)
+        {
+            klvk::Filesystem::WriteFile(
+                content_ / "level" / "moved/blue.ppm",
+                klvk::AsBytes("P6\n1 1\n255\n\377\001\377"));
+            Require(
+                Catalogue(content_ / "level").Import("moved/blue.ppm").id == texture_.value,
+                "Reimport changed identity");
+            renderer_->InvalidateScene();
+        }
+        frame.boxes[0].color = {1, 0, 1, 1};
+        renderer_->Draw(frame, {630, 100}, {300, 200});
+        Frame inset;
+        inset.sprites.push_back({.center = {640, 360}, .size = {1280, 720}, .color = {1, 1, 0, 1}});
+        renderer_->Draw(inset, {4.75f, 4.75f}, {12, 12});
+    }
+
+    std::optional<klvk::rhi::Graphics> graphics_;
+    std::optional<klvk::rhi::VertexStream> stream_;
+    std::array<bool, kFramesInFlight> warmed_{};
+    AssetId texture_, model_;
+    u32 tick_ = 0;
+    fs::path content_;
+    std::unique_ptr<Renderer> renderer_;
+};
+
+void ExerciseRenderer(klvk::rhi::Backend backend, const fs::path& output)
+{
+    const auto dir = fs::temp_directory_path() / ("keke-render-" + std::to_string(std::random_device{}()));
+    Require(fs::create_directory(dir), "Failed to reserve capture directory");
+    auto cleanup = edt::OnScopeLeave(
+        [&]
+        {
+            std::error_code ec;
+            fs::remove_all(dir, ec);
+        });
+    klvk::Filesystem::WriteFile(dir / "panel.obj", klvk::AsBytes("v -0.5 0 0\nv 0.25 0 -0.5\nv 0.5 0 0.5\nf 1 2 3\n"));
+    klvk::Filesystem::WriteFile(dir / "blue.ppm", klvk::AsBytes("P6\n1 1\n255\n\001\001\377"));
+    klvk::Filesystem::WriteFile(
+        dir / "quadrants.ppm",
+        klvk::AsBytes(
+            "P6\n2 2\n255\n"
+            "\377\001\001\001\377\001"
+            "\001\001\377\377\377\001"));
+    fs::create_directory(dir / "level");
+    fs::copy_file(dir / "panel.obj", dir / "level" / "panel.obj");
+    klvk::Filesystem::WriteFile(dir / "level" / "blue.ppm", klvk::AsBytes("P6\n1 1\n255\n\377\377\001"));
+    const auto capture = dir / "shot.png";
+    klvk::RunArguments args;
+    args.api = backend;
+    auto& run = args.config.emplace();
+    run.presentation = klvk::Presentation::Offscreen;
+    run.framebuffer_size = edt::Vec2<u32>{1000, 400};
+    run.clock.fixed_step_ns = 16'666'667;
+    run.captures.push_back({.frame = 5, .time_ns = {}, .path = capture, .include_ui = false});
+    run.exit.frame = 5;
+    RenderTest app(dir);
+    app.RunWithArguments(std::move(args));
+    Require(backend == klvk::rhi::Backend::Auto || app.GetBackend() == backend, "Graphics API selection ignored");
+
+    if (!output.empty()) fs::copy_file(capture, output);
+    std::vector<u8> encoded;
+    klvk::Filesystem::ReadFile(capture, encoded);
+    const auto image = klvk::DecodeImage(encoded, klvk::PixelFormat::RGBA8);
+    Require(image && image->size == edt::Vec2<u32>{1000, 400}, "Invalid capture size");
+    const auto sample = [&](edt::Vec2<u32> pixel)
+    {
+        const auto* channels = image->pixels.data() + 4 * (pixel.y() * image->size.x() + pixel.x());
+        return std::array{channels[0] > 65, channels[1] > 65, channels[2] > 65};
+    };
+    const std::array yellow{true, true, false};
+    Require(
+        sample({5, 5}) == yellow && sample({16, 16}) == yellow && sample({4, 4}) != yellow &&
+            sample({17, 17}) != yellow,
+        "Fractional viewport misaligned");
+    Require(sample({95, 125}) == std::array{true, false, false}, "Wrong first batch");
+    Require(sample({170, 125}) == std::array{false, false, true}, "Wrong PPM texture");
+    Require(sample({240, 125}) == std::array{false, true, false}, "Wrong last batch");
+    Require(sample({476, 116}) == std::array{true, false, false}, "Wrong upper-left texel");
+    Require(sample({508, 116}) == std::array{false, true, false}, "Wrong upper-right texel");
+    Require(sample({476, 148}) == std::array{false, false, true}, "Wrong lower-left texel");
+    Require(sample({508, 148}) == std::array{true, true, false}, "Wrong lower-right texel");
+    Require(sample({437, 278}) == std::array{true, true, false}, "Missing alpha blend or second instance");
+    Require(sample({325, 220}) == std::array{false, true, true}, "First view overwritten or bad depth test");
+    Require(sample({405, 215}) == std::array{true, false, false}, "Missing OBJ triangle");
+    Require(sample({188, 320}) == std::array{true, true, false}, "Scene asset shadowed by content asset");
+    Require(sample({705, 267}) == std::array{true, false, true}, "Second view used stale scene asset after reload");
+    Require(sample({780, 200}) == std::array{true, false, true}, "Missing second view");
+}
+}  // namespace
+
+}  // namespace keke::tests
+
+int main(int argc, char** argv)
+{
+    try
+    {
+        clip::Command command("keke_render_tests");
+        command.Option("--api", "API", "Graphics backend (auto, vulkan or opengl)")
+            .Option("--capture", "FILE", "Keep a copy of the PNG for inspection (requires a new file)");
+        const auto args = command.Parse(argc, argv);
+        if (!args.help.empty())
+        {
+            std::cout << args.help;
+            return 0;
+        }
+        keke::tests::ExerciseRenderer(
+            klvk::rhi::ParseBackend(args.Get("--api").value_or("auto")),
+            args.Get("--capture").value_or(""));
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

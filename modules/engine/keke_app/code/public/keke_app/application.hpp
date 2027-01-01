@@ -1,0 +1,45 @@
+#pragma once
+#include <keke_game/fixed_input.hpp>
+#include <keke_klvk/renderer.hpp>
+#include <keke_scene/visuals.hpp>
+#include <klvk/application.hpp>
+#include <klvk/events/event_manager.hpp>
+namespace keke
+{
+class Application : public klvk::Application
+{
+public:
+    int Launch(int argc, char** argv, std::string_view slug);
+    void Initialize() override;
+    void Tick() override;
+
+protected:
+    [[nodiscard]] klvk::rhi::Requirements GetGraphicsRequirements() const override { return Renderer::Requirements(); }
+    [[nodiscard]] virtual std::filesystem::path DefaultScene(std::string_view slug) const;
+    virtual std::filesystem::path ResolveScene(std::filesystem::path path) { return path; }
+    std::string initial_selection_;
+    virtual void Open(const std::filesystem::path& scene);
+    virtual void Update(V2 framebuffer);
+    void Start(const Scene&, decltype(&CreateGame) factory = CreateGame);
+    void ResetGame(const Scene& scene, std::unique_ptr<Game> game);
+    void ResetInput();
+    [[nodiscard]] std::uint64_t DroppedTicks() const { return ticks_.DroppedTicks(); }
+    void Present(const Frame&, V2 origin, V2 extent);
+    void Advance(V2 origin, V2 extent);
+    std::unique_ptr<Game> game_;
+    std::uint64_t seed_ = 7;
+    Frame frame_;
+    Frame extras_;
+    VisualOwners owners_;
+    void InvalidateScene() { renderer_->InvalidateScene(); }
+    std::filesystem::path asset_root_;
+    void Extract(const Game& game);
+
+private:
+    std::filesystem::path scene_;
+    std::unique_ptr<Renderer> renderer_;
+    FixedInput ticks_;
+    klvk::events::EventSubscription focus_;
+    bool cursor_ready_ = false;
+};
+}  // namespace keke

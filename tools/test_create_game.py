@@ -36,6 +36,8 @@ class ProjectCreation(unittest.TestCase):
             self.assertEqual(json.loads(rendering.read_text()), {"version": 1, "backend": "auto", "features": {}})
             for target in manifest["targets"].values():
                 self.assertTrue((project / "modules" / target / f"{target}.module.json").is_file())
+            editor = (project / "modules/beacon_editor/code/private/main.cpp").read_text()
+            self.assertIn('RunEditor(argc, argv, "beacon", KEKE_PROJECT_MANIFEST)', editor)
             code = (project / "modules/beacon_gameplay/code/private/game.cpp").read_text()
             self.assertNotIn("@", code)
             self.assertEqual("frame.boxes" in code, style != "2d")
