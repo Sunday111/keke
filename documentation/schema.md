@@ -44,7 +44,7 @@ auto context = registration.Finish();
 return keke::RunPlayer(argc, argv, "lantern", {.factory = keke::CreateGame, .context = context});
 ```
 
-Each host supplies its factory and completed scene context. Pass the same context to `LoadScene`, `SceneFromJson` and `ReviewPrefabs` for that host. Scenes retain the immutable bindings for validation and subsequent prefab operations. Omitting the context selects an empty schema set. Registration rejects duplicate types, duplicate field keys and invalid defaults. Use default-constructible components whose constructors initialise local values without accessing an owner. Noncopyable components are supported. Schema checks must depend only on authored state.
+Each host supplies its factory and completed scene context. Pass the same context to `LoadScene`, `SceneFromJson` and `ReviewPrefabs` for that host. Scenes share the host’s bindings for validation and subsequent prefab operations. Complete these operations before shutting down a [module engine](modules.md). Its shutdown removes custom bindings even from retained scenes. Omitting the context selects an empty schema set. Registration rejects duplicate types, duplicate field keys and invalid defaults. Use default-constructible components whose constructors initialise local values without accessing an owner. Noncopyable components are supported. Schema checks must depend only on authored state.
 
 ## Store and restore
 

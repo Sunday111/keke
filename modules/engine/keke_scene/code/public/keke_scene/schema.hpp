@@ -379,9 +379,13 @@ public:
     }
 
     [[nodiscard]] SceneContext Finish();
+    [[nodiscard]] std::size_t Count() const noexcept { return keys_.size(); }
+    void RemoveSince(std::size_t count) noexcept;
 
 private:
     void Add(schema_detail::Binding binding);
     std::unique_ptr<SceneBindings> pending_;
+    std::weak_ptr<SceneBindings> published_;
+    std::vector<std::string> keys_;
 };
 }  // namespace keke

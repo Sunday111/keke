@@ -327,6 +327,9 @@ add_subdirectory(${YAE_keke_cli_SOURCES} yae_modules/modules/engine/keke_cli SYS
 set(YAE_keke_editor_SOURCES modules/engine/keke_editor)
 add_subdirectory(${YAE_keke_editor_SOURCES} yae_modules/modules/engine/keke_editor SYSTEM)
 
+set(YAE_keke_module_SOURCES modules/engine/keke_module)
+add_subdirectory(${YAE_keke_module_SOURCES} yae_modules/modules/engine/keke_module SYSTEM)
+
 set(YAE_keke_world_SOURCES modules/engine/keke_world)
 add_subdirectory(${YAE_keke_world_SOURCES} yae_modules/modules/engine/keke_world SYSTEM)
 
@@ -428,6 +431,9 @@ add_subdirectory(${YAE_keke_import_tests_SOURCES} yae_modules/modules/tests/keke
 
 set(YAE_keke_input_tests_SOURCES modules/tests/keke_input_tests)
 add_subdirectory(${YAE_keke_input_tests_SOURCES} yae_modules/modules/tests/keke_input_tests SYSTEM)
+
+set(YAE_keke_module_tests_SOURCES modules/tests/keke_module_tests)
+add_subdirectory(${YAE_keke_module_tests_SOURCES} yae_modules/modules/tests/keke_module_tests SYSTEM)
 
 set(YAE_keke_render_tests_SOURCES modules/tests/keke_render_tests)
 add_subdirectory(${YAE_keke_render_tests_SOURCES} yae_modules/modules/tests/keke_render_tests SYSTEM)
@@ -659,6 +665,9 @@ endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_editor)
     add_dependencies(keke_editor yae_reconcile_staging)
 endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_module)
+    add_dependencies(keke_module yae_reconcile_staging)
+endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_world)
     add_dependencies(keke_world yae_reconcile_staging)
 endif()
@@ -760,6 +769,9 @@ if(TARGET yae_reconcile_staging AND TARGET keke_import_tests)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_input_tests)
     add_dependencies(keke_input_tests yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_module_tests)
+    add_dependencies(keke_module_tests yae_reconcile_staging)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_render_tests)
     add_dependencies(keke_render_tests yae_reconcile_staging)
