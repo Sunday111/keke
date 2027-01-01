@@ -37,6 +37,7 @@ void Reject(Callable&& bad, std::source_location at = std::source_location::curr
 
 struct Probe final : Component
 {
+    KEKE_COMPONENT(Probe, Component, "3926BF2A-D2A8-4EA4-94FC-27D5086660F8")
     explicit Probe(std::string& trace) : log(trace) {}
     std::string& log;
     void OnStart() override { log += Owner().Name() + "+"; }
@@ -48,6 +49,7 @@ struct Probe final : Component
 
 struct Drift final : Component
 {
+    KEKE_COMPONENT(Drift, Component, "63F031FD-2EE5-469A-8A05-431334324AB6")
     float speed = 3;
     void Validate() const override { (void)Owner().GetComponent<Transform2D>(); }
     void OnFixedUpdate(const FixedStep& step) override
@@ -193,6 +195,7 @@ void TestSpatialGroups()
 
 struct Repeat final : Component
 {
+    KEKE_COMPONENT(Repeat, Component, "761048FA-C05A-4311-B20C-031D604AD908")
     static constexpr bool kAllowMultiple = true;
 };
 
@@ -222,6 +225,7 @@ void TestHandles()
 
 struct Destroyer final : Component
 {
+    KEKE_COMPONENT(Destroyer, Component, "C183E613-5F74-4748-94E2-FB7F69A20421")
     void OnFixedUpdate(const FixedStep&) override
     {
         auto& world = Owner().GetWorld();
@@ -261,6 +265,72 @@ void TestDeferred()
     Near(pose.WorldPosition().x(), .05f);
 }
 
+struct OtherBase
+{
+    virtual ~OtherBase() = default;
+    int value{};
+};
+
+struct Behaviour : Component
+{
+    KEKE_COMPONENT(Behaviour, Component, "7F042D57-E13A-42C2-9F89-79D0924A33DF")
+};
+
+struct Adjusted final : OtherBase, Behaviour
+{
+    KEKE_COMPONENT(Adjusted, Behaviour, "82E71BA4-27ED-4E40-8AA7-892CE9631B03")
+};
+
+struct Conflicting final : Component
+{
+    KEKE_COMPONENT(Conflicting, Component, "82E71BA4-27ED-4E40-8AA7-892CE9631B03")
+};
+
+template <class T>
+auto LocalType()
+{
+    struct Local final : Component
+    {
+        KEKE_COMPONENT(Local, Component, "C978DB3B-7D92-43DE-B3FF-B06583AAE722")
+    };
+    return std::type_identity<Local>{};
+}
+
+void TestReflectedViews()
+{
+    World world;
+    auto& node = world.CreateObject("Adjusted");
+    struct FalseTransform final : Component
+    {
+        KEKE_COMPONENT(FalseTransform, Component, "63853AD5-55F8-43E0-8534-7FA1AF2C3E5C")
+    };
+    Reject([&] { node.AddComponent<FalseTransform>(); });
+    auto& other = world.CreateObject("Other");
+    other.AddComponent<Transform2D>();
+    other.AddComponent<decltype(LocalType<int>())::type>();
+    Reject([&] { (void)other.FindComponent<decltype(LocalType<float>())::type>(); });
+    struct Local final : Component
+    {
+        KEKE_COMPONENT(Local, Component, "C978DB3B-7D92-43DE-B3FF-B06583AAE722")
+    };
+    Reject([&] { (void)other.FindComponent<Local>(); });
+    Reject([&] { node.AddComponent<Local>(); });
+    auto& item = node.AddComponent<Adjusted>();
+    Behaviour& behaviour = item;
+    Component& component = behaviour;
+    Check(component.GetTypeId() == TypeIdOf<Adjusted>());
+    Check(node.FindComponent<Adjusted>() == &item);
+    Check(node.FindComponent<Behaviour>() == &behaviour);
+    Check(std::as_const(node).FindComponent<Component>() == &component);
+    Check(std::as_const(node).Components<Behaviour>().front() == &behaviour);
+    const auto handle = behaviour.Handle();
+    Check(world.Find(handle) == &behaviour);
+    Reject([&] { node.AddComponent<Conflicting>(); });
+    Reject([&] { (void)node.FindComponent<Conflicting>(); });
+    node.RemoveComponent(component);
+    Check(!world.Find(handle) && !node.FindComponent<Behaviour>());
+}
+
 void TestLiveComponentChanges()
 {
     World world;
@@ -296,6 +366,7 @@ void TestLiveComponentChanges()
 
 struct Fault final : Component
 {
+    KEKE_COMPONENT(Fault, Component, "0419CA81-5BBE-491F-B01D-B4B129959623")
     void OnFixedUpdate(const FixedStep&) override { throw std::runtime_error("unavailable"); }
     void OnDisable() override { throw std::runtime_error("teardown error"); }
 };
@@ -304,6 +375,7 @@ void TestBatchedRemoval()
 {
     struct RetireSibling final : Component
     {
+        KEKE_COMPONENT(RetireSibling, Component, "68C7D624-08A0-4527-AFC8-1885E37A3C7F")
         GameObjectHandle target;
         void OnStop() override
         {
@@ -400,6 +472,7 @@ int main()
         keke::tests::TestSpatialGroups();
         keke::tests::TestHandles();
         keke::tests::TestDeferred();
+        keke::tests::TestReflectedViews();
         keke::tests::TestLiveComponentChanges();
         keke::tests::TestBatchedRemoval();
         keke::tests::TestFaults();

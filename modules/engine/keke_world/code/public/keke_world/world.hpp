@@ -5,13 +5,15 @@
 #include <cstdint>
 #include <edt/math/matrix.hpp>
 #include <functional>
+#include <keke_core/type_id.hpp>
 #include <keke_transform/transform.hpp>
 #include <memory>
 #include <ranges>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
-#include <typeinfo>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -19,6 +21,31 @@ namespace keke
 {
 class World;
 class GameObject;
+class Component;
+class SpatialTransform;
+class Transform2D;
+class Transform3D;
+
+namespace detail
+{
+// A second check before casting a view catches GUID reuse within a live world.
+// Only GUIDs are stable across reloads. The engine supplies the tokens for
+// resident types so that LLVM and the host see the same addresses.
+template <class T>
+const void* ComponentKey()
+{
+    static constexpr char token{};
+    return &token;
+}
+template <>
+const void* ComponentKey<Component>();
+template <>
+const void* ComponentKey<SpatialTransform>();
+template <>
+const void* ComponentKey<Transform2D>();
+template <>
+const void* ComponentKey<Transform3D>();
+}  // namespace detail
 
 struct GameObjectHandle
 {
@@ -47,9 +74,32 @@ private:
     std::uint64_t index_;
 };
 
+#define KEKE_COMPONENT(Type, Parent, Id)                                                                  \
+    static constexpr auto ReflectType()                                                                   \
+    {                                                                                                     \
+        return ::refl::StaticClassTypeInfo<Type>(#Type, ::edt::GUID::Create(Id)).template Base<Parent>(); \
+    }                                                                                                     \
+    [[nodiscard]] std::string_view TypeName() const override                                              \
+    {                                                                                                     \
+        return ReflectType().type_name;                                                                   \
+    }                                                                                                     \
+    [[nodiscard]] ::keke::TypeId GetTypeId() const noexcept override                                      \
+    {                                                                                                     \
+        return ReflectType().guid;                                                                        \
+    }
+
 class Component
 {
 public:
+    static constexpr auto ReflectType()
+    {
+        return refl::StaticClassTypeInfo<Component>(
+            "Component",
+            TypeId::Create("687F822B-E50E-4A81-8DDA-789DCAB9625D"));
+    }
+    [[nodiscard]] virtual TypeId GetTypeId() const noexcept { return ReflectType().guid; }
+    [[nodiscard]] virtual std::string_view TypeName() const { return ReflectType().type_name; }
+
     Component() = default;
     Component(const Component&) = delete;
     Component& operator=(const Component&) = delete;
@@ -79,6 +129,36 @@ private:
     }
     friend class World;
     friend class GameObject;
+    struct View
+    {
+        TypeId id;
+        const void* key{};
+        void* address{};
+    };
+    template <class T>
+    void Record(T& value)
+    {
+        for (const auto& view : views_)
+        {
+            if (view.id == TypeIdOf<T>()) throw std::invalid_argument("Conflicting component GUID");
+        }
+        views_.push_back({TypeIdOf<T>(), detail::ComponentKey<T>(), std::addressof(value)});
+    }
+    template <class T>
+    [[nodiscard]] T* As() const
+    {
+        for (const auto& view : views_)
+        {
+            if (view.id != TypeIdOf<T>()) continue;
+            if (view.key != detail::ComponentKey<std::remove_cv_t<T>>())
+            {
+                throw std::logic_error("Conflicting component GUID");
+            }
+            return static_cast<T*>(view.address);
+        }
+        return nullptr;
+    }
+    std::vector<View> views_;
     GameObject* owner_{};
     std::uint64_t attachment_{};
     bool enabled_ = true;
@@ -121,13 +201,15 @@ public:
     {
         CheckComponentEdit();
         auto item = std::make_unique<T>(std::forward<Args>(args)...);
-        return static_cast<T&>(Attach(
-            std::move(item),
-            []
-            {
-                if constexpr (requires { T::kAllowMultiple; }) return T::kAllowMultiple;
-                return false;
-            }()));
+        auto& result = *item;
+        Component& component = result;
+        if (component.GetTypeId() != TypeIdOf<T>()) throw std::invalid_argument("Incorrect reflected component ID");
+        component.Record(result);
+        refl::ForEachBaseView(result, [&](auto& base) { component.Record(base); });
+        bool multiple = false;
+        if constexpr (requires { T::kAllowMultiple; }) multiple = T::kAllowMultiple;
+        Attach(std::move(item), multiple);
+        return result;
     }
 
     template <std::derived_from<Component> T>
@@ -136,7 +218,7 @@ public:
         const T* found{};
         for (auto& item : components_)
         {
-            if (auto* match = dynamic_cast<const T*>(item.get()))
+            if (auto* match = item->As<const T>())
             {
                 if (found) throw std::logic_error(name_ + ": ambiguous component lookup");
                 found = match;
@@ -155,7 +237,7 @@ public:
     [[nodiscard]] const T& GetComponent() const
     {
         if (auto* value = FindComponent<T>()) return *value;
-        throw std::logic_error(name_ + ": missing component " + typeid(T).name());
+        throw std::logic_error(name_ + ": missing component " + std::string(refl::GetStaticTypeInfo<T>().type_name));
     }
 
     template <std::derived_from<Component> T>
@@ -168,7 +250,7 @@ public:
     [[nodiscard]] auto Components(this Self& self)
     {
         using Value = std::conditional_t<std::is_const_v<Self>, const T, T>;
-        return self.components_ | std::views::transform([](auto& c) { return dynamic_cast<Value*>(c.get()); }) |
+        return self.components_ | std::views::transform([](auto& c) { return c->template As<Value>(); }) |
                std::views::filter([](auto* p) { return p != nullptr; });
     }
 
@@ -184,7 +266,7 @@ private:
     friend class World;
     friend class SpatialTransform;
     GameObject(World& world, GameObject* parent, std::string name);
-    Component& Attach(std::unique_ptr<Component> item, bool multiple);
+    void Attach(std::unique_ptr<Component> item, bool multiple);
     void CheckEdit() const;
     void CheckComponentEdit() const;
     void InvalidatePose();
@@ -240,7 +322,7 @@ public:
         {
             for (auto& item : owner->components_)
             {
-                if (item->attachment_ == handle.attachment) return dynamic_cast<const T*>(item.get());
+                if (item->attachment_ == handle.attachment) return item->template As<const T>();
             }
         }
         return nullptr;
@@ -280,6 +362,7 @@ private:
     std::uint64_t id_;
     std::vector<Slot> slots_;
     std::vector<std::size_t> free_;
+    std::unordered_map<TypeId, const void*> component_types_;
     Objects roots_;
     std::vector<std::move_only_function<void(World&)>> deferred_;
     std::uint64_t tick_{};
@@ -294,6 +377,7 @@ private:
 class SpatialTransform : public Component
 {
 public:
+    KEKE_COMPONENT(SpatialTransform, Component, "63853AD5-55F8-43E0-8534-7FA1AF2C3E5C")
     using Frame = TransformFrame;
     [[nodiscard]] const Frame& WorldFrame() const;
 
@@ -311,6 +395,7 @@ private:
 class Transform2D final : public SpatialTransform
 {
 public:
+    KEKE_COMPONENT(Transform2D, SpatialTransform, "FBDA98B0-4856-4809-82D8-2BD0A89A0CA5")
     void SetLocalPose(edt::Vec3f position, Quaternion rotation, edt::Vec3f scale);
     void TranslateWorld(edt::Vec2f delta);
     void SetLocalPosition(edt::Vec2f p)
@@ -338,6 +423,7 @@ public:
 class Transform3D final : public SpatialTransform
 {
 public:
+    KEKE_COMPONENT(Transform3D, SpatialTransform, "C87CEA2D-176A-4C3A-8439-9AAEEBCC4B91")
     void SetLocalPose(edt::Vec3f position, Quaternion rotation, edt::Vec3f scale)
     {
         local_ = Frame::From(position, Basis::Rotation(rotation));

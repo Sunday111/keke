@@ -111,11 +111,12 @@ def populate(root, name, template):
     cpp = cpp.replace("@TRANSFORM@", "Transform2D" if flat else "Transform3D")
     cpp = cpp.replace("@VECTOR@", "V2" if flat else "V3")
     cpp = cpp.replace("@VELOCITY@", "V2{x, y}" if flat else "V3{x, y, 0}")
-    cpp = cpp.replace("@GAMEPLAY@", gameplay)
+    cpp = cpp.replace("@GAMEPLAY@", gameplay).replace("@TYPE_GUID@", str(uuid.uuid4()).upper())
     module(root, gameplay, ["keke_game", "keke_world", "keke_scene"], cpp, library=True)
     public = root / "modules" / gameplay / "code/public" / gameplay
     public.mkdir(parents=True)
-    shutil.copyfile(ENGINE / "templates/schema.hpp.in", public / "schema.hpp")
+    schema = (ENGINE / "templates/schema.hpp.in").read_text()
+    (public / "schema.hpp").write_text(schema.replace("@TYPE_GUID@", str(uuid.uuid4()).upper()))
     for role, (host, header, function) in HOSTS.items():
         manifest = ", KEKE_PROJECT_MANIFEST" if role == "editor" else ""
         source = (f'#include <{header}>\n\n#include "{gameplay}/schema.hpp"\n\n'

@@ -7,6 +7,34 @@
 
 namespace keke
 {
+namespace detail
+{
+template <>
+const void* ComponentKey<Component>()
+{
+    static constexpr char token{};
+    return &token;
+}
+template <>
+const void* ComponentKey<SpatialTransform>()
+{
+    static constexpr char token{};
+    return &token;
+}
+template <>
+const void* ComponentKey<Transform2D>()
+{
+    static constexpr char token{};
+    return &token;
+}
+template <>
+const void* ComponentKey<Transform3D>()
+{
+    static constexpr char token{};
+    return &token;
+}
+}  // namespace detail
+
 namespace
 {
 constexpr std::size_t kMaxDepth = 512;
@@ -42,8 +70,8 @@ void Dispatch(Component& component, Function&& function)
             path = std::format("{}/{}", parent->Name(), path);
         }
         throw std::runtime_error(
-            path + " [" + typeid(component).name() + "] at tick " + std::to_string(object.GetWorld().TickIndex()) +
-            ": " + e.what());
+            path + " [" + std::string(component.TypeName()) + "] at tick " +
+            std::to_string(object.GetWorld().TickIndex()) + ": " + e.what());
     }
 }
 
@@ -105,7 +133,7 @@ void VisitSpatialRoots(GameObject& object, const Function& visit)
 
 void CheckDimension(const SpatialTransform* parent, const SpatialTransform& child)
 {
-    if (parent && typeid(*parent) != typeid(child))
+    if (parent && parent->GetTypeId() != child.GetTypeId())
     {
         throw std::invalid_argument("Cannot mix 2D and 3D transform ancestry");
     }
@@ -311,22 +339,31 @@ void GameObject::Reparent(GameObject* parent, ReparentPolicy policy)
     world_.Synchronise(*this);
 }
 
-Component& GameObject::Attach(std::unique_ptr<Component> item, bool multiple)
+void GameObject::Attach(std::unique_ptr<Component> item, bool multiple)
 {
+    for (const auto& view : item->views_)
+    {
+        const auto existing = world_.component_types_.find(view.id);
+        if (existing != world_.component_types_.end() && existing->second != view.key)
+        {
+            throw std::invalid_argument("Conflicting component GUID");
+        }
+    }
     if (!multiple)
     {
-        const auto& candidate = *item;
         for (auto& existing : components_)
         {
-            const auto& attached = *existing;
-            if (typeid(attached) == typeid(candidate)) throw std::invalid_argument(name_ + ": duplicate component");
+            if (existing->GetTypeId() == item->GetTypeId())
+            {
+                throw std::invalid_argument(name_ + ": duplicate component");
+            }
         }
     }
     if (last_attachment_ == std::numeric_limits<std::uint64_t>::max())
     {
         throw std::overflow_error("Attachment IDs exhausted");
     }
-    auto* pose = dynamic_cast<SpatialTransform*>(item.get());
+    auto* pose = item->As<SpatialTransform>();
     if (pose)
     {
         if (FindComponent<SpatialTransform>()) throw std::invalid_argument(name_ + ": multiple transforms");
@@ -336,15 +373,14 @@ Component& GameObject::Attach(std::unique_ptr<Component> item, bool multiple)
             VisitSpatialRoots(*child, [&](SpatialTransform& desc) { CheckDimension(pose, desc); });
         }
     }
+    for (const auto& view : item->views_) world_.component_types_.try_emplace(view.id, view.key);
     item->attachment_ = ++last_attachment_;
     item->owner_ = this;
-    auto& result = *item;
     components_.push_back(std::move(item));
     if (pose)
     {
         for (auto& child : children_) child->InvalidatePose();
     }
-    return result;
 }
 
 void GameObject::RemoveComponent(Component& component)
@@ -356,7 +392,7 @@ void GameObject::RemoveComponent(Component& component)
         if (std::exchange(component.active_, false)) Dispatch(component, [&] { component.OnDisable(); });
         if (std::exchange(component.started_, false)) Dispatch(component, [&] { component.OnStop(); });
     }
-    const bool spatial = dynamic_cast<SpatialTransform*>(&component) != nullptr;
+    const bool spatial = component.As<SpatialTransform>() != nullptr;
     components_.erase(std::ranges::find(components_, &component, &std::unique_ptr<Component>::get));
     if (spatial) InvalidatePose();
 }

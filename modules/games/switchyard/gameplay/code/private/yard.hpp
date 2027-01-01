@@ -37,6 +37,7 @@ constexpr unsigned Depot(Node n)
 
 struct Lever final : Component
 {
+    KEKE_COMPONENT(Lever, Component, "52365945-3830-4B1F-BE3F-CDBD000EA283")
     ComponentHandle<Transform3D> signal;
     bool right{};
     bool reversed{};
@@ -53,6 +54,7 @@ struct Turnout
 
 struct Dispatch final : Component
 {
+    KEKE_COMPONENT(Dispatch, Component, "722F0865-37A7-45E7-819E-FE36E81BA317")
     std::array<Turnout, 3> switches{
         {{Node::Fork, Node::West, Node::East},
          {Node::West, Node::Clay, Node::Pine},

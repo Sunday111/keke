@@ -164,6 +164,12 @@ add_custom_target(yae_reconcile_staging ALL
 set(YAE_edt_SOURCES ${YAE_REPO_Sunday111/edt/main}/modules/edt)
 add_subdirectory(${YAE_edt_SOURCES} yae_modules/Sunday111/edt/main/modules/edt SYSTEM)
 
+set(YAE_refl_SOURCES ${YAE_REPO_Sunday111/refl/main}/modules/refl)
+add_subdirectory(${YAE_refl_SOURCES} yae_modules/Sunday111/refl/main/modules/refl SYSTEM)
+
+set(YAE_keke_core_SOURCES modules/engine/keke_core)
+add_subdirectory(${YAE_keke_core_SOURCES} yae_modules/modules/engine/keke_core SYSTEM)
+
 set(YAE_keke_transform_SOURCES modules/engine/keke_transform)
 add_subdirectory(${YAE_keke_transform_SOURCES} yae_modules/modules/engine/keke_transform SYSTEM)
 
@@ -198,9 +204,6 @@ add_subdirectory(${YAE_klvk_rhi_SOURCES} yae_modules/Sunday111/klvk/main/modules
 # https://github.com/fmtlib/fmt 12.2.0
 set(YAE_fmtlib_SOURCES ${YAE_REPO_fmtlib/fmt/12.2.0})
 add_subdirectory(${YAE_fmtlib_SOURCES} yae_modules/fmtlib/fmt/12.2.0 SYSTEM)
-
-set(YAE_refl_SOURCES ${YAE_REPO_Sunday111/refl/main}/modules/refl)
-add_subdirectory(${YAE_refl_SOURCES} yae_modules/Sunday111/refl/main/modules/refl SYSTEM)
 
 # https://github.com/facebook/zstd v1.5.7
 set(YAE_zstd_SOURCES ${YAE_REPO_facebook/zstd/v1.5.7})
@@ -599,6 +602,12 @@ add_subdirectory(${YAE_AssTests_SOURCES} yae_modules/Sunday111/ass/main/modules/
 if(TARGET yae_reconcile_staging AND TARGET edt)
     add_dependencies(edt yae_reconcile_staging)
 endif()
+if(TARGET yae_reconcile_staging AND TARGET refl)
+    add_dependencies(refl yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_core)
+    add_dependencies(keke_core yae_reconcile_staging)
+endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_transform)
     add_dependencies(keke_transform yae_reconcile_staging)
 endif()
@@ -616,9 +625,6 @@ if(TARGET yae_reconcile_staging AND TARGET klvk_image)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET klvk_rhi)
     add_dependencies(klvk_rhi yae_reconcile_staging)
-endif()
-if(TARGET yae_reconcile_staging AND TARGET refl)
-    add_dependencies(refl yae_reconcile_staging)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET kiki)
     add_dependencies(kiki yae_reconcile_staging)

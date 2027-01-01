@@ -17,6 +17,7 @@ namespace
 class Movement final : public Component
 {
 public:
+    KEKE_COMPONENT(Movement, Component, "@TYPE_GUID@")
     explicit Movement(float speed) : speed_(speed) {}
 
     void Read(const Input& input)

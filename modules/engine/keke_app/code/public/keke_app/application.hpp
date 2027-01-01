@@ -1,4 +1,5 @@
 #pragma once
+#include <keke_app/host.hpp>
 #include <keke_game/fixed_input.hpp>
 #include <keke_klvk/renderer.hpp>
 #include <keke_scene/visuals.hpp>
@@ -9,6 +10,7 @@ namespace keke
 class Application : public klvk::Application
 {
 public:
+    explicit Application(GameFactory factory) : factory_(std::move(factory)) {}
     int Launch(int argc, char** argv, std::string_view slug);
     void Initialize() override;
     void Tick() override;
@@ -20,12 +22,13 @@ protected:
     std::string initial_selection_;
     virtual void Open(const std::filesystem::path& scene);
     virtual void Update(V2 framebuffer);
-    void Start(const Scene&, decltype(&CreateGame) factory = CreateGame);
+    void Start(const Scene&, const GameFactory& factory);
     void ResetGame(const Scene& scene, std::unique_ptr<Game> game);
     void ResetInput();
     [[nodiscard]] std::uint64_t DroppedTicks() const { return ticks_.DroppedTicks(); }
     void Present(const Frame&, V2 origin, V2 extent);
     void Advance(V2 origin, V2 extent);
+    GameFactory factory_;
     std::unique_ptr<Game> game_;
     std::uint64_t seed_ = 7;
     Frame frame_;

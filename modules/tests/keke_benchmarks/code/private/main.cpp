@@ -47,6 +47,7 @@ void Sample(std::string_view name, std::size_t count, std::size_t samples, auto&
 
 struct Move final : Component
 {
+    KEKE_COMPONENT(Move, Component, "F8850BC1-E32C-4B8A-BFBA-7B01CDC2C07D")
     void OnFixedUpdate(const FixedStep& step) override
     {
         Owner().GetComponent<Transform2D>().TranslateLocal({step.Seconds() * 60.f, 0.f});

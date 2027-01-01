@@ -68,6 +68,7 @@ std::vector<Circuit> Circuits(const Scene& scene, const Object& room, unsigned i
 
 struct Reflector final : Component
 {
+    KEKE_COMPONENT(Reflector, Component, "8B9CDE4F-B8F2-4455-B52D-683B87DE58AE")
     unsigned initial{};
     unsigned orientation{};
     Transform3D* surface{};
@@ -84,6 +85,7 @@ struct Reflector final : Component
 
 struct Gate final : Component
 {
+    KEKE_COMPONENT(Gate, Component, "DCD668B7-8897-402D-AB81-599ED56F9057")
     bool powered{};
     float opening{};
     Transform3D* panel{};
@@ -97,6 +99,7 @@ struct Gate final : Component
 
 struct Room final : Component
 {
+    KEKE_COMPONENT(Room, Component, "FFEE5A9E-C340-4432-AE48-60672F16B021")
     V2 origin;
     std::vector<Reflector*> mirrors;
     std::vector<Circuit> circuits;

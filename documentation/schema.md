@@ -2,6 +2,8 @@
 
 The `keke_scene` module maps authored field keys to native C++ members. A component can be used in code without a schema. Declare a schema to expose selected fields to scene files, the inspector and the CLI. The starter project's [Spinner schema](../templates/schema.hpp.in) defines the editable fields. Its [gameplay implementation](../templates/game.cpp.in) attaches the component and updates it each tick.
 
+Declare each component with `KEKE_COMPONENT(Type, Parent, "GUID")` in its public section. Supply its direct component base and a unique, nonzero GUID. Keep the GUID stable across renames and gameplay reloads. The world uses the reflected hierarchy for component lookup. The serialised schema key is independent of this C++ identifier.
+
 ## Declare the authored surface
 
 ```cpp
@@ -10,6 +12,7 @@ The `keke_scene` module maps authored field keys to native C++ members. A compon
 
 struct Lantern final : keke::Component
 {
+    KEKE_COMPONENT(Lantern, keke::Component, "B9306611-F39F-4A25-9C56-BFD7FAE361AD")
     bool lit = true;
     float intensity = 2.f;
     std::string caption = "Entrance";
