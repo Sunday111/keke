@@ -1,6 +1,6 @@
 {
     "ModuleType": "Library",
     "Dependencies": {
-        "Public": ["nlohmann_json"]
+        "Public": ["keke_core", "nlohmann_json"]
     }
 }

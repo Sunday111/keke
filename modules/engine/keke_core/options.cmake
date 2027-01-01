@@ -1,0 +1,5 @@
+if(MSVC)
+    target_compile_options(keke_core INTERFACE /GR-)
+else()
+    target_compile_options(keke_core INTERFACE -fno-rtti)
+endif()

@@ -108,14 +108,14 @@ void Application::Open(const std::filesystem::path& path)
     auto scene = LoadScene(path);
     if (asset_root_.empty()) asset_root_ = path.parent_path();
     GetWindow().SetTitle(scene.name.c_str());
-    Start(scene);
+    Start(scene, factory_);
 }
 void Application::ResetInput()
 {
     ticks_.Suspend();
     cursor_ready_ = false;
 }
-void Application::Start(const Scene& scene, decltype(&CreateGame) factory)
+void Application::Start(const Scene& scene, const GameFactory& factory)
 {
     Validate(scene);
     ResetGame(scene, factory(scene, seed_, GameMode::Play));
@@ -251,8 +251,8 @@ void Application::Update(V2 framebuffer)
     Extract(*game_);
     Present(frame_, origin, extent);
 }
-int RunPlayer(int argc, char** argv, std::string_view slug)
+int RunPlayer(int argc, char** argv, std::string_view slug, GameFactory factory)
 {
-    return Application{}.Launch(argc, argv, slug);
+    return Application{std::move(factory)}.Launch(argc, argv, slug);
 }
 }  // namespace keke

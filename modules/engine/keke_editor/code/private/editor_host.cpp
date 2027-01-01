@@ -35,8 +35,14 @@ struct Restart
 class EditorHost final : public Application
 {
 public:
-    EditorHost(void (*configure)(Editor&), std::string_view slug, std::string_view manifest, Restart& restart)
-        : restart_(restart),
+    EditorHost(
+        void (*configure)(Editor&),
+        std::string_view slug,
+        std::string_view manifest,
+        Restart& restart,
+        GameFactory factory)
+        : Application(std::move(factory)),
+          restart_(restart),
           configure_(configure),
           slug_(slug),
           manifest_(manifest)
@@ -48,12 +54,12 @@ public:
 #endif
 
 private:
-    decltype(&CreateGame) Factory() const
+    GameFactory Factory() const
     {
 #ifdef KEKE_HOT_RELOAD
         if (code_) return code_->factory;
 #endif
-        return CreateGame;
+        return std::cref(factory_);
     }
 
 #ifdef KEKE_HOT_RELOAD
@@ -454,10 +460,16 @@ private:
     mutable bool request_close_ = false;
 };
 }  // namespace
-int RunEditor(int argc, char** argv, std::string_view slug, std::string_view manifest, void (*configure)(Editor&))
+int RunEditor(
+    int argc,
+    char** argv,
+    std::string_view slug,
+    std::string_view manifest,
+    void (*configure)(Editor&),
+    GameFactory factory)
 {
     Restart restart;
-    const int result = EditorHost(configure, slug, manifest, restart).Launch(argc, argv, slug);
+    const int result = EditorHost(configure, slug, manifest, restart, std::move(factory)).Launch(argc, argv, slug);
     if (result != 0 || restart.scene.empty()) return result;
     // Tear down both the editor and graphics host before replacing this process.
     // A fresh session must read the saved project settings without CLI overrides.

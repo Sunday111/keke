@@ -1,0 +1,7 @@
+{
+    "ModuleType": "Library",
+    "ExtraCMakeFiles": ["options"],
+    "Dependencies": {
+        "Public": ["edt", "refl"]
+    }
+}

@@ -20,6 +20,7 @@ enum class Polarity
 
 struct Round final : Component
 {
+    KEKE_COMPONENT(Round, Component, "FA0B82C3-28DD-4386-8CD3-073E223806CD")
     unsigned elapsed{};
     int shields = 3;
     int collected{};
@@ -40,6 +41,7 @@ struct Round final : Component
 
 struct Magnet final : Component
 {
+    KEKE_COMPONENT(Magnet, Component, "56A43553-37DB-4350-8961-DFEC743EEAD4")
     Polarity polarity = Polarity::Sun;
     float radius = 1.2f;
     float strength = 18.f;
@@ -60,6 +62,7 @@ inline V2 ClampPosition(V2 point)
 
 struct Pilot final : Component
 {
+    KEKE_COMPONENT(Pilot, Component, "7B34D171-433D-49AB-9D15-F48DA7A490FE")
     float speed = 5;
     V2 direction{};
 
@@ -88,6 +91,7 @@ struct Pilot final : Component
 
 struct Seed final : Component
 {
+    KEKE_COMPONENT(Seed, Component, "61BDC81B-BDF9-4E69-A4AB-BECFF8491E7C")
     Polarity polarity = Polarity::Sun;
     V2 velocity{};
     V2 drift{};
@@ -107,6 +111,7 @@ struct Seed final : Component
 
 struct Thorn final : Component
 {
+    KEKE_COMPONENT(Thorn, Component, "7650D4ED-E82F-4018-B021-8B403B4233AE")
     float amplitude = 0.16f;
     float phase{};
     V2 origin{};
