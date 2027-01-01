@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <edt/math/math.hpp>
 #include <filesystem>
+#include <functional>
 #include <keke_transform/transform.hpp>
 #include <map>
 #include <memory>
@@ -101,11 +102,15 @@ struct Object
     }
 };
 struct SceneSource;
+struct SceneBindings;
+// Empty contexts contain no application-defined components.
+using SceneContext = std::shared_ptr<const SceneBindings>;
 struct Scene
 {
     std::string name;
     std::vector<Object> objects;
     std::shared_ptr<const SceneSource> source{};
+    SceneContext context{};
 };
 enum class Key
 {
@@ -223,4 +228,18 @@ enum class GameMode
     Preview
 };
 std::unique_ptr<Game> CreateGame(const Scene& scene, std::uint64_t seed, GameMode mode = GameMode::Play);
+using GameFactory = std::function<decltype(CreateGame)>;
+inline std::unique_ptr<Game>
+InstantiateGame(const GameFactory& factory, const Scene& scene, std::uint64_t seed, GameMode mode)
+{
+    auto game = factory(scene, seed, mode);
+    if (!game) throw std::runtime_error("Game factory returned null");
+    return game;
+}
+
+struct GameHost
+{
+    GameFactory factory;
+    SceneContext context{};
+};
 }  // namespace keke

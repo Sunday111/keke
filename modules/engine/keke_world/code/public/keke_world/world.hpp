@@ -28,6 +28,7 @@ class Transform3D;
 
 namespace detail
 {
+std::uint64_t ReserveHandleId();
 // A second check before casting a view catches GUID reuse within a live world.
 // Only GUIDs are stable across reloads. The engine supplies the tokens for
 // resident types so that LLVM and the host see the same addresses.

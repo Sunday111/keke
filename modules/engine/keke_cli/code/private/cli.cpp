@@ -255,7 +255,7 @@ Json AssetData(const Asset& asset)
         {"stale", asset.stale}};
 }
 
-Json AssetCommand(const fs::path& path, const clip::Result& args, Json& result)
+Json AssetCommand(const SceneContext& context, const fs::path& path, const clip::Result& args, Json& result)
 {
     if (!fs::is_regular_file(path)) throw std::invalid_argument("Expected a project scene file");
     const auto directory = fs::canonical(path.parent_path());
@@ -286,7 +286,7 @@ Json AssetCommand(const fs::path& path, const clip::Result& args, Json& result)
         auto dependencies = catalogue.Dependencies(id, reverse);
         if (reverse)
         {
-            const auto scene = LoadScene(path);
+            const auto scene = LoadScene(path, context);
             auto users = Json::array();
             for (const auto& object : scene.objects)
             {
@@ -325,7 +325,7 @@ void CheckVisualFiles(const Scene& scene, const fs::path& file)
     (void)ResolveVisualAssets(scene, file.parent_path());
 }
 
-Json ConflictCommand(const fs::path& path, const clip::Result& args, Json& result)
+Json ConflictCommand(const GameHost& host, const fs::path& path, const clip::Result& args, Json& result)
 {
     const bool resolve = args.command == "resolve";
     const auto expected = args.Get("--expect-revision");
@@ -358,7 +358,7 @@ Json ConflictCommand(const fs::path& path, const clip::Result& args, Json& resul
     Json changes;
     {
         DirectoryLock reader(path.parent_path(), DirectoryLock::Access::Read);
-        review = ReviewPrefabs(path, keep_local, expected.value_or(""));
+        review = ReviewPrefabs(path, keep_local, expected.value_or(""), host.context);
         result["revision"] = review.revision;
         auto conflicts = Json::array();
         for (const auto& item : review.conflicts)
@@ -384,18 +384,18 @@ Json ConflictCommand(const fs::path& path, const clip::Result& args, Json& resul
     }
     Validate(review.scene.value());
     CheckVisualFiles(review.scene.value(), path);
-    CreateGame(review.scene.value(), 1, GameMode::Preview);
+    InstantiateGame(host.factory, review.scene.value(), 1, GameMode::Preview);
     const bool preview = args.Contains("--dry-run");
     if (!preview) result["revision"] = SaveProjectScene(path, review.scene.value(), review.revision);
     return {{"dry_run", preview}, {"diff", changes}};
 }
 
-Json Execute(std::string_view slug, const clip::Result& args, Json& result)
+Json Execute(const GameHost& host, std::string_view slug, const clip::Result& args, Json& result)
 {
     const auto& group = args.path.at(0);
     if (group == "schema")
     {
-        auto schema = ObjectSchema();
+        auto schema = ObjectSchema(host.context);
         const auto& components = schema.at("components");
         if (args.command == "list")
         {
@@ -410,12 +410,12 @@ Json Execute(std::string_view slug, const clip::Result& args, Json& result)
     }
     const auto path = ScenePath(args, slug);
     result["source"] = path.string();
-    if (group == "asset") return AssetCommand(path, args, result);
+    if (group == "asset") return AssetCommand(host.context, path, args, result);
     if (group == "prefab" && (args.command == "conflicts" || args.command == "resolve"))
     {
-        return ConflictCommand(path, args, result);
+        return ConflictCommand(host, path, args, result);
     }
-    auto scene = LoadScene(path);
+    auto scene = LoadScene(path, host.context);
     auto revision = Revision(scene);
     result["revision"] = revision;
     auto scene_name = args.Get("SCENE").value_or(args.Get("--scene").value_or(scene.name));
@@ -441,7 +441,7 @@ Json Execute(std::string_view slug, const clip::Result& args, Json& result)
     {
         Validate(scene);
         CheckVisualFiles(scene, path);
-        CreateGame(scene, 1, GameMode::Preview);
+        InstantiateGame(host.factory, scene, 1, GameMode::Preview);
         return {{"valid", true}, {"objects", scene.objects.size()}};
     }
     if (args.command == "apply" || args.command == "migrate-assets")
@@ -470,7 +470,7 @@ Json Execute(std::string_view slug, const clip::Result& args, Json& result)
             changes = cli::Edit(scene, ReadJsonFile(*args.Get("FILE")));
         }
         CheckVisualFiles(scene, path);
-        CreateGame(scene, 1, GameMode::Preview);
+        InstantiateGame(host.factory, scene, 1, GameMode::Preview);
         if (catalogue && (preview || changes.empty()) && catalogue->Revision() != result.at("asset_revision"))
         {
             throw AssetConflict("Catalogue changed during migration. Review a new dry run.");
@@ -489,7 +489,7 @@ Json Execute(std::string_view slug, const clip::Result& args, Json& result)
         {
             throw std::invalid_argument("Provide at least one check or a final expectation");
         }
-        return cli::Simulate(scene, scenario);
+        return cli::Simulate(host.factory, scene, scenario);
     }
     const bool capture = group == "capture";
     const auto ticks = clip::ParseNumber<std::uint64_t>(
@@ -504,11 +504,11 @@ Json Execute(std::string_view slug, const clip::Result& args, Json& result)
         if (!output) throw clip::ParseError("Capture requires --output FILE");
         return Capture(slug, path, fs::absolute(*output), ticks, seed, args);
     }
-    return cli::Simulate(scene, {{"ticks", ticks}, {"seed", seed}});
+    return cli::Simulate(host.factory, scene, {{"ticks", ticks}, {"seed", seed}});
 }
 }  // namespace
 
-int RunCli(int argc, char** argv, std::string_view slug)
+int RunCli(int argc, char** argv, std::string_view slug, const GameHost& host)
 {
     const auto tokens = clip::Arguments(argc, argv);
     bool machine = std::ranges::find(tokens, "--json") != tokens.end();
@@ -536,7 +536,7 @@ int RunCli(int argc, char** argv, std::string_view slug)
             return 0;
         }
         machine = args.Contains("--json");
-        result["data"] = Execute(slug, args, result);
+        result["data"] = Execute(host, slug, args, result);
         result["success"] = true;
         std::cout << result.dump(machine ? -1 : 2) << '\n';
         return 0;

@@ -27,7 +27,7 @@ enum class Action : std::uint8_t
 class Editor
 {
 public:
-    explicit Editor(const std::filesystem::path& scene_path);
+    explicit Editor(const std::filesystem::path& scene_path, SceneContext context = {});
     ~Editor();
     Editor(const Editor&) = delete;
     Editor& operator=(const Editor&) = delete;

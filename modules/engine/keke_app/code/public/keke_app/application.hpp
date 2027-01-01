@@ -10,7 +10,7 @@ namespace keke
 class Application : public klvk::Application
 {
 public:
-    explicit Application(GameFactory factory) : factory_(std::move(factory)) {}
+    explicit Application(GameHost host) : host_(std::move(host)) {}
     int Launch(int argc, char** argv, std::string_view slug);
     void Initialize() override;
     void Tick() override;
@@ -28,7 +28,7 @@ protected:
     [[nodiscard]] std::uint64_t DroppedTicks() const { return ticks_.DroppedTicks(); }
     void Present(const Frame&, V2 origin, V2 extent);
     void Advance(V2 origin, V2 extent);
-    GameFactory factory_;
+    GameHost host_;
     std::unique_ptr<Game> game_;
     std::uint64_t seed_ = 7;
     Frame frame_;

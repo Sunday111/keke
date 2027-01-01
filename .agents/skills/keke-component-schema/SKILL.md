@@ -13,7 +13,7 @@ From the project map, use `GAME` for the CLI and `SCENE` for the source file. Qu
 "$GAME" scene inspect --project "$SCENE" --json
 ```
 
-For a new native behaviour follow the generated Spinner example. Define a stable type key with `ComponentSchema<T>`. Bind stable field keys to member pointers, describe units and validate the complete value. Register once in the editor, CLI and player before the first registry lookup. Keep the same keys across C++ renames. Add sequential migrations for changes of meaning.
+For a new native behaviour follow the generated Spinner example. Define a stable type key with `ComponentSchema<T>`. Bind stable field keys to member pointers, describe units and validate the complete value. Register each schema with `SceneRegistration::Register` and pass the context returned by `Finish()` to the editor, CLI and player hosts. Keep the same keys across C++ renames. Add sequential migrations for changes of meaning.
 
 Use `AttachComponent` and `SetObjectField` through the shared authoring service. Restore data into the matching native component when constructing the world. Return a live world position in `Game::PositionOf` for moving objects that carry visuals. In a preview use `World::PreparePreview` to avoid activation callbacks.
 

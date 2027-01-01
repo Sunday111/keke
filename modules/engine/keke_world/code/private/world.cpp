@@ -9,6 +9,17 @@ namespace keke
 {
 namespace detail
 {
+std::uint64_t ReserveHandleId()
+{
+    static std::atomic<std::uint64_t> next{1};
+    auto value = next.load(std::memory_order_relaxed);
+    while (value && !next.compare_exchange_weak(value, value + 1, std::memory_order_relaxed))
+    {
+    }
+    if (!value) throw std::overflow_error("Handle IDs exhausted");
+    return value;
+}
+
 template <>
 const void* ComponentKey<Component>()
 {
@@ -97,17 +108,6 @@ public:
 private:
     std::exception_ptr failure_;
 };
-
-std::uint64_t ReserveWorldId()
-{
-    static std::atomic<std::uint64_t> next{1};
-    auto value = next.load(std::memory_order_relaxed);
-    while (value && !next.compare_exchange_weak(value, value + 1, std::memory_order_relaxed))
-    {
-    }
-    if (!value) throw std::overflow_error("World IDs exhausted");
-    return value;
-}
 
 const SpatialTransform* NearestTransform(const GameObject* node)
 {
@@ -201,7 +201,7 @@ void Transform3D::SetLocalRotation(Quaternion rotation)
     Invalidate();
 }
 
-World::World() : id_(ReserveWorldId()) {}
+World::World() : id_(detail::ReserveHandleId()) {}
 
 World::~World()
 {

@@ -27,8 +27,10 @@ inline ComponentSchema<Spinner> SpinnerSchema()
     return schema;
 }
 
-inline void RegisterGameSchema()
+inline SceneContext GameSchemas()
 {
-    RegisterComponentSchema(SpinnerSchema());
+    SceneRegistration registration;
+    registration.Register(SpinnerSchema());
+    return registration.Finish();
 }
 }  // namespace keke

@@ -1,7 +1,7 @@
 {
     "ModuleType": "Library",
     "Dependencies": {
-        "Public": [],
+        "Public": ["keke_game"],
         "Private": [
             "keke_scene_assets",
             "keke_scene",

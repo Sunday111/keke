@@ -111,7 +111,10 @@ struct Driver
 {
     Fixture fixture;
     Editor editor;
-    explicit Driver(const fs::path& source = {}) : editor(source.empty() ? fixture.file : source) {}
+    explicit Driver(const fs::path& source = {}, SceneContext context = {})
+        : editor(source.empty() ? fixture.file : source, std::move(context))
+    {
+    }
     kiki::Context ui;
     Frame frame;
     V2 size{1280, 720};
@@ -165,8 +168,10 @@ struct LampSettings
 
 void Test()
 {
-    RegisterComponentSchema(ComponentSchema<LampSettings>("LampSettings").Field<&LampSettings::lit>("lit", "Lit"));
-    Driver d;
+    SceneRegistration registration;
+    registration.Register(ComponentSchema<LampSettings>("LampSettings").Field<&LampSettings::lit>("lit", "Lit"));
+    auto context = registration.Finish();
+    Driver d({}, context);
     auto& editor = d.editor;
     auto revision = Revision(editor.Draft());
     auto version = editor.Version();
@@ -228,7 +233,7 @@ void Test()
     Check(
         editor.IsDirty() && editor.Draft().objects.front().speed > 2.99f && editor.Version() > version,
         "Missing draft edit");
-    Check(Revision(LoadScene(d.fixture.file)) == revision, "Inspector modified disk");
+    Check(Revision(LoadScene(d.fixture.file, context)) == revision, "Inspector modified disk");
 #ifdef KEKE_HOT_RELOAD
     TestGameplayWatcher();
     editor.reload_state = Editor::ReloadState::Pending;
@@ -241,7 +246,7 @@ void Test()
     Check(d.Click("Reload C++") == Action::ReloadCode, "Reload code in Preview");
     Check(d.Click("Reload C++", true) == Action::ReloadCode, "Reload code in Play");
     Check(d.Click("Reload C++", true, true) == Action::ReloadCode, "Reload code while paused");
-    Check(editor.IsDirty() && Revision(LoadScene(d.fixture.file)) == revision, "Code reload saved the draft");
+    Check(editor.IsDirty() && Revision(LoadScene(d.fixture.file, context)) == revision, "Code reload saved the draft");
 #endif
     Check(d.Click("Play") == Action::Play, "Play");
     Check(d.Click("Pause", true) == Action::Pause, "Pause");
@@ -253,7 +258,7 @@ void Test()
     Check(!editor.IsDirty() && revision == Revision(editor.Draft()), "Drag must form one undo step across Play");
     d.Click("Redo");
     d.Click("Save");
-    Check(!editor.IsDirty() && LoadScene(d.fixture.file).objects.front().speed > 2.99f, "Save draft");
+    Check(!editor.IsDirty() && LoadScene(d.fixture.file, context).objects.front().speed > 2.99f, "Save draft");
     d.Drag(d.At("Lamp"), d.At("Workshop"));
     Check(
         editor.Draft().objects.at(1).parent.empty() && editor.Draft().objects.at(1).position.x() > 2.99f,
@@ -272,11 +277,13 @@ void Test()
     Check(d.ui.HasModal(), "Unsaved close prompt");
     d.Click("Cancel");
     Check(!d.ui.HasModal() && editor.IsDirty(), "Cancelling close lost edits");
-    auto changed = LoadScene(d.fixture.file);
+    auto changed = LoadScene(d.fixture.file, context);
     changed.name = "External";
     SaveScene(d.fixture.file, changed);
     d.Click("Save");
-    Check(editor.IsDirty() && LoadScene(d.fixture.file).name == "External", "Stale draft overwrote external change");
+    Check(
+        editor.IsDirty() && LoadScene(d.fixture.file, context).name == "External",
+        "Stale draft overwrote external change");
     d.Click("Reload");
     Check(d.ui.HasModal(), "Reload prompt");
     d.ui.Keyboard(kiki::Key::Escape, true);

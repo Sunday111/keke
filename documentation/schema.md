@@ -38,10 +38,13 @@ Use a stable, nonempty key for each type and field. Dots separate CLI path segme
 Register the same definitions once at startup in the editor, player and CLI, before loading scenes, querying metadata or starting worker threads.
 
 ```cpp
-keke::RegisterComponentSchema(LanternSchema());
+keke::SceneRegistration registration;
+registration.Register(LanternSchema());
+auto context = registration.Finish();
+return keke::RunPlayer(argc, argv, "lantern", {.factory = keke::CreateGame, .context = context});
 ```
 
-Each process hosts one game. The first registry lookup freezes the type list. Registration rejects duplicate types, duplicate field keys and invalid defaults. Use default-constructible components whose constructors initialise local values without accessing an owner. Noncopyable components are supported. Schema checks must depend only on authored state.
+Each host supplies its factory and completed scene context. Pass the same context to `LoadScene`, `SceneFromJson` and `ReviewPrefabs` for that host. Scenes retain the immutable bindings for validation and subsequent prefab operations. Omitting the context selects an empty schema set. Registration rejects duplicate types, duplicate field keys and invalid defaults. Use default-constructible components whose constructors initialise local values without accessing an owner. Noncopyable components are supported. Schema checks must depend only on authored state.
 
 ## Store and restore
 
@@ -77,7 +80,7 @@ if (source.components.contains("lantern"))
 }
 ```
 
-Use `schema.Store(source, lamp)` to explicitly write the registered members to an authored object. Keep live Play edits isolated. Use `AttachComponent` for defaults, `DetachComponent` for removal and `SetObjectField(source, "components.lantern.power", 4.f)` for a single authored change. Query `ObjectSchema()` for descriptors and `ComponentFields(source)` for values. Simulation updates access ordinary members directly.
+Use `schema.Store(source, lamp)` to explicitly write the registered members to an authored object. Keep live Play edits isolated. Use `AttachComponent(source, "lantern", context)` for defaults, `DetachComponent` for removal and `SetObjectField(source, "components.lantern.power", 4.f, context)` for a single authored change. Query `ObjectSchema(context)` for descriptors and `ComponentFields(source)` for values. Simulation updates access ordinary members directly.
 
 A CLI edit file for the existing lantern is
 
@@ -133,3 +136,9 @@ Resolving a variant can change which instance fields conflict. If the ordered li
 - Move inherited children between inherited parents within the same top-level instance. The stored `parent` override uses relative addresses for both `base` and `value`. Keeping the world pose can create additional local transform overrides. Revert those separately or revert the entire object. Parent changes cannot be promoted to the definition.
 - Deleting a subtree in the editor removes its local objects and records inherited addresses in the instance's `removed` array. CLI `delete` accepts leaves only. Removing the root deletes the whole instance.
 - Select a surviving object and choose **Restore** beside the removed address, or use `{"op":"restore","object":"ice/lens/glass"}` in a scene edit. Restore parents first. Restore uses the current inherited values. Use Undo to recover deleted local edits and local descendants.
+
+## Lifetime
+
+The editor owns its object ID generator, callbacks, draft history and preview. The host retains its game factory until its games have been destroyed. Keep schema callbacks in resident code when gameplay reload is enabled.
+
+The world library keeps one process-wide atomic counter for world and spatial handle domains. Handles may outlive their original owner and reach another host or a recreated world. Reusing the domain would make an old handle valid again when slots and generations coincide. The counter stays in resident code across LLVM reloads. The built-in object descriptor and component type tokens are immutable.

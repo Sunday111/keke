@@ -201,6 +201,15 @@ struct Repeat final : Component
 
 void TestHandles()
 {
+    ComponentHandle<Drift> stale;
+    {
+        World first;
+        stale = first.CreateObject("Before").AddComponent<Drift>().Handle();
+    }
+    World second;
+    second.CreateObject("After").AddComponent<Drift>();
+    Check(!second.Find(stale.owner) && !second.Find(stale));
+
     World world, other;
     auto& node = world.CreateObject("Object");
     auto old = node.AddComponent<Drift>().Handle();

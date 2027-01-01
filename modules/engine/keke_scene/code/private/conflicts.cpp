@@ -31,7 +31,8 @@ bool scene_file::KeepLocal(ReviewContext* review, PrefabConflict conflict)
 PrefabReview ReviewPrefabs(
     const std::filesystem::path& path,
     const std::vector<bool>& keep_local,
-    std::string_view expected_revision)
+    std::string_view expected_revision,
+    const SceneContext& context)
 {
     const auto bytes = scene_file::Read(path);
     PrefabReview draft;
@@ -43,7 +44,7 @@ PrefabReview ReviewPrefabs(
     scene_file::ReviewContext review{.draft = draft, .keep_local = keep_local};
     try
     {
-        draft.scene = scene_file::ComposeReview(ParseDocument(path, bytes), review);
+        draft.scene = scene_file::ComposeReview(ParseDocument(path, bytes), review, context);
     }
     catch (const std::invalid_argument&)
     {

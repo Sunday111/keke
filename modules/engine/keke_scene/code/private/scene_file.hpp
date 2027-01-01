@@ -18,7 +18,7 @@ struct ReviewContext
     std::size_t bytes{};
 };
 
-Scene ComposeReview(const nlohmann::json& json, ReviewContext& review);
+Scene ComposeReview(const nlohmann::json& json, ReviewContext& review, const SceneContext& context);
 bool KeepLocal(ReviewContext* review, PrefabConflict conflict);
 void ValidateLinks(const Scene& scene);
 std::string Read(const std::filesystem::path& path);

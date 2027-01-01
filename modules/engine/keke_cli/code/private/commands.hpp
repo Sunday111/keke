@@ -23,7 +23,7 @@ inline void CheckKeys(const Json& value, std::initializer_list<std::string_view>
 
 inline constexpr std::uint64_t max_ticks = 10'000'000;
 
-Json Simulate(const Scene& scene, const Json& scenario);
+Json Simulate(const GameFactory& factory, const Scene& scene, const Json& scenario);
 Json Edit(Scene& scene, const Json& request);
 Json MigrateVisualAssets(Scene& scene, const std::vector<Asset>& assets);
 }  // namespace keke::cli

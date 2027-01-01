@@ -40,8 +40,8 @@ public:
         std::string_view slug,
         std::string_view manifest,
         Restart& restart,
-        GameFactory factory)
-        : Application(std::move(factory)),
+        GameHost host)
+        : Application(std::move(host)),
           restart_(restart),
           configure_(configure),
           slug_(slug),
@@ -59,7 +59,7 @@ private:
 #ifdef KEKE_HOT_RELOAD
         if (code_) return code_->factory;
 #endif
-        return std::cref(factory_);
+        return std::cref(host_.factory);
     }
 
 #ifdef KEKE_HOT_RELOAD
@@ -126,8 +126,7 @@ private:
             if (editor_->HasPrefabConflicts()) throw std::runtime_error("Resolve prefab conflicts before reloading");
             const auto& draft = editor_->Draft();
             Validate(draft);
-            auto candidate = next->factory(draft, seed_, game_ ? GameMode::Play : GameMode::Preview);
-            if (!candidate) throw std::runtime_error("Game factory returned null");
+            auto candidate = InstantiateGame(next->factory, draft, seed_, game_ ? GameMode::Play : GameMode::Preview);
             Frame test;
             candidate->Draw(test);
             if (game_)
@@ -183,7 +182,7 @@ private:
 
     void Open(const fs::path& source) override
     {
-        editor_ = std::make_unique<Editor>(source);
+        editor_ = std::make_unique<Editor>(source, host_.context);
 #ifdef KEKE_HOT_RELOAD
         try
         {
@@ -277,7 +276,7 @@ private:
                 preview_version_ = editor_->Version();
                 preview_.reset();
                 Validate(editor_->Draft());
-                preview_ = Factory()(editor_->Draft(), seed_, GameMode::Preview);
+                preview_ = InstantiateGame(Factory(), editor_->Draft(), seed_, GameMode::Preview);
             }
             Extract(*preview_);
             editor_->AppendDraftVisuals(frame_);
@@ -465,11 +464,11 @@ int RunEditor(
     char** argv,
     std::string_view slug,
     std::string_view manifest,
-    void (*configure)(Editor&),
-    GameFactory factory)
+    GameHost host,
+    void (*configure)(Editor&))
 {
     Restart restart;
-    const int result = EditorHost(configure, slug, manifest, restart, std::move(factory)).Launch(argc, argv, slug);
+    const int result = EditorHost(configure, slug, manifest, restart, std::move(host)).Launch(argc, argv, slug);
     if (result != 0 || restart.scene.empty()) return result;
     // Tear down both the editor and graphics host before replacing this process.
     // A fresh session must read the saved project settings without CLI overrides.
