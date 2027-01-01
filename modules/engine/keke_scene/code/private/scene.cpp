@@ -15,6 +15,11 @@ namespace keke
 {
 using Json = nlohmann::json;
 
+struct SceneBindings
+{
+    std::map<std::string, schema_detail::Binding, std::less<>> types;
+};
+
 struct SceneSource
 {
     std::string revision;
@@ -66,37 +71,23 @@ const ComponentSchema<Object>& ObjectDescriptor()
     return schema;
 }
 
-using Bindings = std::map<std::string, schema_detail::Binding, std::less<>>;
-
-struct Registry
+const auto& Lookup(const SceneContext& context, std::string_view type)
 {
-    Bindings types;
-    bool frozen = false;
-};
-
-Registry& RegistryStorage()
-{
-    static Registry registry;
-    return registry;
-}
-
-const Bindings& Types()
-{
-    static const auto& fields = []() -> const Bindings&
+    if (context)
     {
-        auto& registry = RegistryStorage();
-        registry.frozen = true;
-        return registry.types;
-    }();
-    return fields;
+        auto it = context->types.find(type);
+        if (it != context->types.end()) return it->second;
+    }
+    throw std::invalid_argument("Unknown component " + std::string(type));
 }
 
-Json Update(const std::string& type, const Json& record, const Json& changes = Json::object())
+Json Update(
+    const SceneContext& context,
+    const std::string& type,
+    const Json& record,
+    const Json& changes = Json::object())
 {
-    const auto& types = Types();
-    auto it = types.find(type);
-    if (it == types.end()) throw std::invalid_argument("Unknown component " + type);
-    return it->second.update(record, changes);
+    return Lookup(context, type).update(record, changes);
 }
 
 Visual DecodeVisual(const Json& value)
@@ -151,7 +142,7 @@ Json EncodeVisual(const Visual& visual)
     return result;
 }
 
-Object Decode(const Json& record)
+Object Decode(const Json& record, const SceneContext& context)
 {
     Object item;
     if (!record.contains("components") && !record.contains("visual"))
@@ -170,7 +161,7 @@ Object Decode(const Json& record)
         if (!components.is_object()) throw std::invalid_argument("Expected component map on " + item.id);
         for (const auto& [type, data] : components.items())
         {
-            item.components.emplace(type, SerializedComponent{Update(type, data).dump()});
+            item.components.emplace(type, SerializedComponent{Update(context, type, data).dump()});
         }
     }
     return item;
@@ -185,7 +176,7 @@ Json Encode(const Object& item)
     return fields;
 }
 
-std::vector<Object> Locals(const Json& document)
+std::vector<Object> Locals(const Json& document, const SceneContext& context)
 {
     const auto& records = document.at("objects");
     if (!records.is_array() || records.size() > 100000)
@@ -194,7 +185,7 @@ std::vector<Object> Locals(const Json& document)
     }
     std::vector<Object> objects;
     objects.reserve(records.size());
-    for (const auto& record : records) objects.push_back(Decode(record));
+    for (const auto& record : records) objects.push_back(Decode(record, context));
     return objects;
 }
 
@@ -307,7 +298,12 @@ void MergeOverride(
     }
 }
 
-void ApplyOverrides(Json& record, Json& edits, scene_file::ReviewContext* review, const std::string& prefix)
+void ApplyOverrides(
+    const SceneContext& context,
+    Json& record,
+    Json& edits,
+    scene_file::ReviewContext* review,
+    const std::string& prefix)
 {
     CheckKeys(
         edits,
@@ -322,7 +318,7 @@ void ApplyOverrides(Json& record, Json& edits, scene_file::ReviewContext* review
         {
             auto candidate = record;
             candidate[field] = input;
-            return Encode(Decode(candidate)).at(field);
+            return Encode(Decode(candidate, context)).at(field);
         };
         const auto local = normalise(delta.at("value"));
         const auto base = normalise(delta.at("base"));
@@ -381,7 +377,12 @@ class Composer
     };
 
 public:
-    explicit Composer(SceneSource& data, scene_file::ReviewContext* review) : source_(data), review_(review) {}
+    explicit Composer(SceneSource& data, scene_file::ReviewContext* review, SceneContext context)
+        : source_(data),
+          review_(review),
+          context_(std::move(context))
+    {
+    }
 
     void Expand(Scene& scene, Json& instances, ReservedIds& reserved, bool outer)
     {
@@ -429,11 +430,12 @@ public:
                     Json record = Encode(object);
                     record["parent"] = inherited.parent;
                     ApplyOverrides(
+                        context_,
                         record,
                         overrides.at(inherited.id),
                         review_,
                         outer ? "" : "prefabs." + ConflictSegment(scene.name) + ".");
-                    object = Decode(record);
+                    object = Decode(record, context_);
                     if (inherited.parent.empty() != object.parent.empty())
                     {
                         throw std::invalid_argument("Cannot change instance root " + object.id);
@@ -460,7 +462,9 @@ public:
 
         auto& def = source_.prefabs.at(name);
         CheckKeys(def, {"objects", "instances", "base", "overrides", "removed"});
-        Expansion result{.scene = Scene{.name = name, .objects = Locals(def)}, .reserved = {}};
+        Expansion result{
+            .scene = Scene{.name = name, .objects = Locals(def, context_), .context = context_},
+            .reserved = {}};
         auto& prefab = result.scene;
         if (def.contains("base"))
         {
@@ -485,8 +489,13 @@ public:
                 if (overrides.contains(item.id))
                 {
                     auto record = Encode(item);
-                    ApplyOverrides(record, overrides.at(item.id), review_, "prefabs." + ConflictSegment(name) + ".");
-                    prefab.objects.push_back(Decode(record));
+                    ApplyOverrides(
+                        context_,
+                        record,
+                        overrides.at(item.id),
+                        review_,
+                        "prefabs." + ConflictSegment(name) + ".");
+                    prefab.objects.push_back(Decode(record, context_));
                     ++used;
                 }
                 else
@@ -558,6 +567,7 @@ private:
 
     SceneSource& source_;
     scene_file::ReviewContext* review_;
+    SceneContext context_;
     std::size_t expanded_{};
     std::size_t expanded_bytes_{};
     std::unordered_set<std::string> visiting_;
@@ -625,21 +635,25 @@ Json SceneJson(const Scene& scene)
 
 namespace
 {
-Scene Compose(const Json& json, std::string revision, scene_file::ReviewContext* review = nullptr)
+Scene Compose(
+    const Json& json,
+    std::string revision,
+    const SceneContext& context,
+    scene_file::ReviewContext* review = nullptr)
 {
     CheckKeys(json, {"version", "name", "objects", "prefabs", "instances"});
     if (json.contains("version") && (!json.at("version").is_number_integer() || json.at("version") != 1))
     {
         throw std::invalid_argument("Unsupported scene version");
     }
-    Scene scene{.name = json.at("name").get<std::string>(), .objects = Locals(json)};
+    Scene scene{.name = json.at("name").get<std::string>(), .objects = Locals(json, context), .context = context};
     auto source = std::make_shared<SceneSource>();
     if (json.contains("prefabs") || json.contains("instances"))
     {
         source->prefabs = json.value("prefabs", Json::object());
         source->instances = json.value("instances", Json::array());
         if (!source->prefabs.is_object()) throw std::invalid_argument("Expected a prefabs object");
-        Composer composer(*source, review);
+        Composer composer(*source, review, context);
         for (const auto& [name, definition] : source->prefabs.items()) composer.Resolve(name);
         composer.Expand(scene, source->instances, source->reserved, true);
     }
@@ -658,14 +672,14 @@ Scene Compose(const Json& json, std::string revision, scene_file::ReviewContext*
 }
 
 }  // namespace
-Scene scene_file::ComposeReview(const Json& json, scene_file::ReviewContext& review)
+Scene scene_file::ComposeReview(const Json& json, scene_file::ReviewContext& review, const SceneContext& context)
 {
-    return Compose(json, review.draft.revision, &review);
+    return Compose(json, review.draft.revision, context, &review);
 }
 
-Scene SceneFromJson(const Json& json)
+Scene SceneFromJson(const Json& json, const SceneContext& context)
 {
-    return Compose(json, {});
+    return Compose(json, {}, context);
 }
 
 std::optional<std::filesystem::path> FindSourceScene(std::string_view slug, const std::filesystem::path& filename)
@@ -685,12 +699,12 @@ std::optional<std::filesystem::path> FindSourceScene(std::string_view slug, cons
     return std::nullopt;
 }
 
-Scene LoadScene(const std::filesystem::path& path)
+Scene LoadScene(const std::filesystem::path& path, const SceneContext& context)
 {
     const auto bytes = scene_file::Read(path);
     try
     {
-        return Compose(ParseDocument(path, bytes), Fingerprint(bytes));
+        return Compose(ParseDocument(path, bytes), Fingerprint(bytes), context);
     }
     catch (const std::exception& ex)
     {
@@ -754,7 +768,7 @@ void scene_file::ValidateLinks(const Scene& scene)
         for (const auto& [type, data] : object.components)
         {
             const auto record = ParseDocument(type, data.data);
-            if (Update(type, record) != record)
+            if (Update(scene.context, type, record) != record)
             {
                 throw std::invalid_argument("Noncanonical component " + type + " on " + object.id);
             }
@@ -951,7 +965,7 @@ void PromoteOverrides(Scene& scene, std::string_view id, const OverrideField* fi
         CopyOverrideValue(chosen["value"], delta.at("value"), *field);
         Promote(doc.at("prefabs"), *scene.source, name, relative, {{key, chosen}});
     }
-    scene = SceneFromJson(doc);
+    scene = SceneFromJson(doc, scene.context);
 }
 
 OverrideField FindField(const Scene& scene, std::string_view id, std::string_view field)
@@ -983,7 +997,7 @@ void RevertOverride(Scene& scene, std::string_view id, std::string_view field)
     auto candidate = Encode(*it);
     const auto& key = selected.keys.front();
     CopyOverrideValue(candidate.at(key), scene.source->inherited.at(it->id).at(key), selected);
-    auto replacement = Decode(candidate);
+    auto replacement = Decode(candidate, scene.context);
     if (key == "parent")
     {
         auto next = scene;
@@ -1005,7 +1019,7 @@ void RevertOverrides(Scene& scene, std::string_view id)
     if (it == scene.objects.end()) throw std::invalid_argument("Missing object " + std::string(id));
     auto candidate = scene;
     candidate.objects[static_cast<std::size_t>(it - scene.objects.begin())] =
-        Decode(scene.source->inherited.at(it->id));
+        Decode(scene.source->inherited.at(it->id), scene.context);
     Validate(candidate);
     scene = std::move(candidate);
 }
@@ -1022,25 +1036,32 @@ void Unpack(Scene& scene, std::string_view id)
     {
         if (IsPrefabObject(scene, item.id) && item.id.starts_with(prefix)) doc.at("objects").push_back(Encode(item));
     }
-    scene = SceneFromJson(doc);
+    scene = SceneFromJson(doc, scene.context);
 }
 
-void schema_detail::Register(Binding binding)
+SceneRegistration::SceneRegistration() : pending_(std::make_unique<SceneBindings>()) {}
+SceneRegistration::~SceneRegistration() = default;
+
+SceneContext SceneRegistration::Finish()
 {
-    auto& registry = RegistryStorage();
-    if (registry.frozen) throw std::logic_error("Register component schemas before querying types");
+    if (!pending_) throw std::logic_error("Scene registration closed");
+    return {std::move(pending_)};
+}
+
+void SceneRegistration::Add(schema_detail::Binding binding)
+{
+    if (!pending_) throw std::logic_error("Scene registration closed");
     auto key = binding.description.at("name").get<std::string>();
-    if (!registry.types.emplace(key, std::move(binding)).second)
+    if (!pending_->types.emplace(key, std::move(binding)).second)
     {
         throw std::invalid_argument("Duplicate component " + key);
     }
 }
 
-void AttachComponent(Object& object, std::string_view type)
+void AttachComponent(Object& object, std::string_view type, const SceneContext& context)
 {
-    auto it = Types().find(type);
-    if (it == Types().end()) throw std::invalid_argument("Unknown component " + std::string(type));
-    if (!object.components.emplace(std::string(type), SerializedComponent{it->second.defaults.dump()}).second)
+    const auto& binding = Lookup(context, type);
+    if (!object.components.emplace(std::string(type), SerializedComponent{binding.defaults.dump()}).second)
     {
         throw std::invalid_argument("Already attached " + std::string(type));
     }
@@ -1051,7 +1072,7 @@ void DetachComponent(Object& object, std::string_view type)
     if (!object.components.erase(std::string(type))) throw std::invalid_argument("No component " + std::string(type));
 }
 
-Json ObjectSchema()
+Json ObjectSchema(const SceneContext& context)
 {
     auto result = ObjectDescriptor().Describe();
     auto& fields = result.at("fields");
@@ -1063,7 +1084,10 @@ Json ObjectSchema()
     fields.at("parent")["operation"] = "reparent";
     fields.at("properties")["path"] = "properties.NAME";
     result["components"] = Json::object();
-    for (const auto& [key, binding] : Types()) result["components"][key] = binding.description;
+    if (context)
+    {
+        for (const auto& [key, binding] : context->types) result["components"][key] = binding.description;
+    }
     return result;
 }
 
@@ -1074,7 +1098,7 @@ Json ComponentFields(const Object& object)
     return fields;
 }
 
-void SetObjectField(Object& object, std::string_view key, const Json& value)
+void SetObjectField(Object& object, std::string_view key, const Json& value, const SceneContext& context)
 {
     if (key == "visual")
     {
@@ -1119,7 +1143,7 @@ void SetObjectField(Object& object, std::string_view key, const Json& value)
             throw std::invalid_argument("Expected an attached component field");
         }
         auto& data = it->second.data;
-        data = Update(type, Json::parse(data), Json{{std::string(key.substr(dot + 1)), value}}).dump();
+        data = Update(context, type, Json::parse(data), Json{{std::string(key.substr(dot + 1)), value}}).dump();
     }
     else
     {

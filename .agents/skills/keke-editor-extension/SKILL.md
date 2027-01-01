@@ -5,7 +5,7 @@ description: Register a Kiki panel in a Keke editor host, inspect the selected o
 
 # Extend the editor
 
-Pass a configuration function after the fourth argument `KEKE_PROJECT_MANIFEST` of `keke::RunEditor` in the editor entry point. Register a uniquely titled panel once. The draw callback receives the current scene and selected ID each time it draws.
+In the editor entry point, pass `KEKE_PROJECT_MANIFEST` fourth, the game host fifth and the configuration function sixth to `keke::RunEditor`. Register a uniquely titled panel once. The draw callback receives the current scene and selected ID each time it draws.
 
 ```cpp
 #include <keke_editor/editor.hpp>

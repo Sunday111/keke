@@ -16,8 +16,12 @@ public:
 
     // A choice on a prefab can itself change the list of conflicts on its instances.
     // Replay only the confirmed prefix and never apply an old answer to a new field.
-    [[nodiscard]] std::optional<Scene>
-    Draw(kiki::Context& ui, kiki::Rect view, const std::filesystem::path& file, std::string_view revision)
+    [[nodiscard]] std::optional<Scene> Draw(
+        kiki::Context& ui,
+        kiki::Rect view,
+        const std::filesystem::path& file,
+        std::string_view revision,
+        const SceneContext& context)
     {
         ui.BeginWindow(
             "##prefab-review",
@@ -61,7 +65,7 @@ public:
         auto answers = choices_;
         if (back) answers.pop_back();
         if (choice) answers.push_back(*choice);
-        auto result = ReviewPrefabs(file, answers, revision);
+        auto result = ReviewPrefabs(file, answers, revision, context);
         if (answers.size() > result.conflicts.size() || (apply && answers.size() != result.conflicts.size()))
             throw StaleRevision("Conflict list changed. Reload to review conflicts.");
         if (apply)

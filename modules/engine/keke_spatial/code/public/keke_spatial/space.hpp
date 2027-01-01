@@ -1,7 +1,6 @@
 #pragma once
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cmath>
 #include <compare>
 #include <keke_world/world.hpp>
@@ -91,17 +90,6 @@ struct OverlapCount
 
 namespace spatial
 {
-inline std::uint64_t ReserveSpaceId()
-{
-    static std::atomic<std::uint64_t> next{1};
-    auto id = next.load(std::memory_order_relaxed);
-    while (id && !next.compare_exchange_weak(id, id + 1, std::memory_order_relaxed))
-    {
-    }
-    if (!id) throw std::overflow_error("Spatial IDs exhausted");
-    return id;
-}
-
 template <class V>
 struct Bounds
 {
@@ -511,7 +499,7 @@ private:
     const World* world_{};
     Index index_{};
     bool dirty_ = true;
-    std::uint64_t id_ = ReserveSpaceId();
+    std::uint64_t id_ = detail::ReserveHandleId();
     std::uint64_t last_{};
     std::vector<Shape<V>> shapes_;
     std::vector<std::size_t> candidates_;

@@ -31,5 +31,6 @@ struct PrefabReview
 [[nodiscard]] PrefabReview ReviewPrefabs(
     const std::filesystem::path& path,
     const std::vector<bool>& keep_local = {},
-    std::string_view expected_revision = {});
+    std::string_view expected_revision = {},
+    const SceneContext& context = {});
 }  // namespace keke

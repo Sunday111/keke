@@ -120,7 +120,7 @@ def populate(root, name, template):
     for role, (host, header, function) in HOSTS.items():
         manifest = ", KEKE_PROJECT_MANIFEST" if role == "editor" else ""
         source = (f'#include <{header}>\n\n#include "{gameplay}/schema.hpp"\n\n'
-                  f'int main(int argc, char** argv)\n{{\n    keke::RegisterGameSchema();\n    return keke::{function}(argc, argv, "{name}"{manifest});\n}}\n')
+                  f'int main(int argc, char** argv)\n{{\n    return keke::{function}(argc, argv, "{name}"{manifest}, {{.factory = keke::CreateGame, .context = keke::GameSchemas()}});\n}}\n')
         deps = ["keke_editor", host, gameplay] if role == "editor" else [host, gameplay]
         module(root, targets[role], deps, source)
 

@@ -19,7 +19,7 @@ void ApplyOperation(Scene& scene, const Json& op)
         auto document = SceneDocument(scene);
         document["instances"].push_back(
             {{"id", id}, {"prefab", op.at("prefab")}, {"parent", op.value("parent", std::string{})}});
-        scene = SceneFromJson(document);
+        scene = SceneFromJson(document, scene.context);
         return;
     }
     if (kind == "create")
@@ -93,7 +93,7 @@ void ApplyOperation(Scene& scene, const Json& op)
         const auto type = op.at("type").get<std::string>();
         if (kind == "add_component")
         {
-            AttachComponent(*object, type);
+            AttachComponent(*object, type, scene.context);
         }
         else
         {
@@ -106,7 +106,7 @@ void ApplyOperation(Scene& scene, const Json& op)
         const auto field = op.at("field").get<std::string>();
         try
         {
-            SetObjectField(*object, field, op.at("value"));
+            SetObjectField(*object, field, op.at("value"), scene.context);
         }
         catch (const std::exception& error)
         {
@@ -197,7 +197,7 @@ Json MigrateVisualAssets(Scene& scene, const std::vector<Asset>& assets)
     {
         for (auto& definition : document.at("prefabs")) migrate_layer(definition);
     }
-    scene = SceneFromJson(document);
+    scene = SceneFromJson(document, scene.context);
     return Json::diff(before, SceneDocument(scene));
 }
 }  // namespace keke::cli

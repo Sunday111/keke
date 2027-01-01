@@ -69,6 +69,8 @@ struct Editor::State
 {
     SceneCamera camera;
     Scene& scene;
+    SceneContext context;
+    std::mt19937_64 random_{std::random_device{}()};
     fs::path file;
     fs::path root = ContentRoot(file.parent_path());
     fs::path next_file;
@@ -111,7 +113,7 @@ struct Editor::State
 
     Snapshot Read(const fs::path& path)
     {
-        auto loaded = ReviewPrefabs(path);
+        auto loaded = ReviewPrefabs(path, {}, {}, context);
         Snapshot value{
             .scene = std::move(loaded.scene).value_or(Scene{.name = "Prefab review", .objects = {}}),
             .selection = path == file ? selection : ""};
@@ -120,7 +122,10 @@ struct Editor::State
         return value;
     }
 
-    State(Scene& source, fs::path path) : scene(source), file(std::move(path))
+    State(Scene& source, fs::path path, SceneContext bindings)
+        : scene(source),
+          context(std::move(bindings)),
+          file(std::move(path))
     {
         // ContentRoot has checked the original path for symlinks. Use the same spelling for relative lookups.
         file = fs::canonical(file.parent_path()) / file.filename();
@@ -311,11 +316,10 @@ struct Editor::State
 
     std::string NewId()
     {
-        static thread_local std::mt19937_64 random(std::random_device{}());
         std::string id;
         do
         {
-            id = std::format("object_{:016x}{:016x}", random(), random());
+            id = std::format("object_{:016x}{:016x}", random_(), random_());
         } while (indices.contains(id));
         indices.emplace(id, scene.objects.size());
         return id;
@@ -525,7 +529,7 @@ struct Editor::State
     }
 
     std::string query;
-    nlohmann::json schema = ObjectSchema().at("components");
+    nlohmann::json schema = ObjectSchema(context).at("components");
     nlohmann::json fields;
     std::uint64_t component_version = 0;
     std::string component_owner;
@@ -562,7 +566,8 @@ struct Editor::State
                                     SetObjectField(
                                         scene.objects.at(indices.at(selection)),
                                         std::format("components.{}.{}", type, key),
-                                        edit.value);
+                                        edit.value,
+                                        context);
                                     Commit();
                                 });
                         }
@@ -619,7 +624,7 @@ struct Editor::State
                         [&]
                         {
                             Begin();
-                            AttachComponent(scene.objects.at(indices.at(selection)), type.key());
+                            AttachComponent(scene.objects.at(indices.at(selection)), type.key(), context);
                             Commit();
                             ui.Collapse(ui.Id("Add component"));
                         });
@@ -1386,7 +1391,10 @@ struct Editor::State
     }
 };
 
-Editor::Editor(const fs::path& path) : state_(std::make_unique<State>(draft_, fs::absolute(path))) {}
+Editor::Editor(const fs::path& path, SceneContext context)
+    : state_(std::make_unique<State>(draft_, fs::absolute(path), std::move(context)))
+{
+}
 Editor::~Editor() = default;
 std::uint64_t Editor::AssetVersion() const
 {
@@ -1499,7 +1507,7 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
             [&]
             {
                 const auto previous = state.review->Answered();
-                auto resolved = state.review->Draw(ui, view, state.file, state.saved);
+                auto resolved = state.review->Draw(ui, view, state.file, state.saved, state.context);
                 if (!resolved)
                 {
                     if (state.review->Answered() != previous) state.redo.clear();

@@ -69,7 +69,7 @@ void DeleteSubtree(Scene& scene, std::string_view id)
             instance["removed"] = removed;
         }
     }
-    scene = SceneFromJson(doc);
+    scene = SceneFromJson(doc, scene.context);
 }
 
 void RestorePrefabObject(Scene& scene, std::string_view id)
@@ -84,7 +84,7 @@ void RestorePrefabObject(Scene& scene, std::string_view id)
             auto& removed = instance.at("removed").get_ref<Json::array_t&>();
             if (!std::erase(removed, Json(id.substr(slash + 1)))) break;
             if (removed.empty()) instance.erase("removed");
-            scene = SceneFromJson(doc);
+            scene = SceneFromJson(doc, scene.context);
             return;
         }
     }

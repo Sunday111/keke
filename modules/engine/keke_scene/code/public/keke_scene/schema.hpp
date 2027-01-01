@@ -14,11 +14,15 @@
 
 namespace keke
 {
-void AttachComponent(Object& object, std::string_view type);
+void AttachComponent(Object& object, std::string_view type, const SceneContext& context);
 void DetachComponent(Object& object, std::string_view type);
-nlohmann::json ObjectSchema();
+nlohmann::json ObjectSchema(const SceneContext& context = {});
 nlohmann::json ComponentFields(const Object& object);
-void SetObjectField(Object& object, std::string_view key, const nlohmann::json& value);
+void SetObjectField(
+    Object& object,
+    std::string_view key,
+    const nlohmann::json& value,
+    const SceneContext& context = {});
 
 namespace schema_detail
 {
@@ -29,8 +33,6 @@ struct Binding
     Json defaults;
     std::function<Json(const Json&, const Json&)> update;
 };
-
-void Register(Binding binding);
 
 template <typename T>
 std::string Type()
@@ -353,18 +355,33 @@ public:
     }
 };
 
-template <class T>
-void RegisterComponentSchema(ComponentSchema<T> schema)
+class SceneRegistration
 {
-    schema_detail::Register(
-        {schema.Describe(),
-         schema.Save(T{}),
-         [schema = std::move(schema)](const nlohmann::json& record, const nlohmann::json& changes)
-         {
-             T item{};
-             schema.Load(item, record);
-             if (!changes.empty()) schema.Edit(item, changes);
-             return schema.Save(item);
-         }});
-}
+public:
+    SceneRegistration();
+    ~SceneRegistration();
+    SceneRegistration(const SceneRegistration&) = delete;
+    SceneRegistration& operator=(const SceneRegistration&) = delete;
+
+    template <class T>
+    void Register(ComponentSchema<T> schema)
+    {
+        Add(
+            {schema.Describe(),
+             schema.Save(T{}),
+             [schema = std::move(schema)](const nlohmann::json& record, const nlohmann::json& changes)
+             {
+                 T item{};
+                 schema.Load(item, record);
+                 if (!changes.empty()) schema.Edit(item, changes);
+                 return schema.Save(item);
+             }});
+    }
+
+    [[nodiscard]] SceneContext Finish();
+
+private:
+    void Add(schema_detail::Binding binding);
+    std::unique_ptr<SceneBindings> pending_;
+};
 }  // namespace keke

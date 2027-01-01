@@ -152,7 +152,7 @@ void Check(const Game& game, std::uint64_t tick, const Json& check)
 }
 }  // namespace
 
-Json Simulate(const Scene& scene, const Json& scenario)
+Json Simulate(const GameFactory& factory, const Scene& scene, const Json& scenario)
 {
     CheckKeys(scenario, {"version", "name", "ticks", "seed", "inputs", "checks", "expect"});
     if (scenario.contains("version") && Count(scenario.at("version"), "version", 1) != 1)
@@ -184,7 +184,7 @@ Json Simulate(const Scene& scene, const Json& scenario)
         ValidateCheck(expect);
     }
 
-    auto game = CreateGame(scene, seed);
+    auto game = InstantiateGame(factory, scene, seed, GameMode::Play);
     auto change = inputs.begin();
     std::size_t checkpoint = 0;
     Input input;

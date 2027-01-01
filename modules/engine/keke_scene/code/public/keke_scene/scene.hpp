@@ -16,7 +16,7 @@ struct StaleRevision final : std::runtime_error
 };
 
 std::optional<std::filesystem::path> FindSourceScene(std::string_view slug, const std::filesystem::path& filename);
-Scene LoadScene(const std::filesystem::path& path);
+Scene LoadScene(const std::filesystem::path& path, const SceneContext& context = {});
 std::string SaveScene(const std::filesystem::path& path, const Scene& scene, std::string_view expected_revision = {});
 std::string SaveScene(
     const DirectoryLock& writer,
@@ -27,7 +27,7 @@ void Validate(const Scene& scene);
 std::string Revision(const Scene& scene);
 
 nlohmann::json SceneJson(const Scene& scene);
-Scene SceneFromJson(const nlohmann::json& json);
+Scene SceneFromJson(const nlohmann::json& json, const SceneContext& context = {});
 struct ResolvedObject
 {
     TransformFrame frame;
