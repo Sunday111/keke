@@ -307,6 +307,196 @@ private:
     Fault fault_;
 };
 
+class ReplayModule final : public TestModule
+{
+    struct Simulation final : Game
+    {
+        Simulation(Trace& trace, int rule, int initial, char fault)
+            : trace(trace),
+              rule(rule),
+              score(initial),
+              fault(fault)
+        {
+        }
+        ~Simulation() override { trace.cleanup += 'x'; }
+        void Tick(const Input& input) override
+        {
+            trace.events += 't';
+            if (fault == 't') throw GameplayError(trace);
+            score = 2 * score + rule * (input.Down(Key::D) ? 1 : -1);
+        }
+        void Draw(Frame& frame) const override
+        {
+            trace.events += 'D';
+            if (fault == 'D') throw GameplayError(trace);
+            frame.labels.push_back({.position = {}, .text = std::to_string(score)});
+        }
+        [[nodiscard]] Status Inspect() const override
+        {
+            trace.events += 'I';
+            if (fault == 'I') throw GameplayError(trace);
+            return {.outcome = score > 128 ? Outcome::Won : Outcome::Running, .score = score, .message = {}};
+        }
+        [[nodiscard]] std::optional<V3> PositionOf(std::string_view) const override
+        {
+            if (fault == 'P') throw GameplayError(trace);
+            return V3{static_cast<float>(score), 0, 0};
+        }
+        Trace& trace;
+        int rule;
+        int score;
+        char fault;
+    };
+
+public:
+    ReplayModule(Trace& trace, int rule, char fault = 0) : trace_(trace), rule_(rule), fault_(fault) {}
+    ~ReplayModule() override { trace_.cleanup += 'd'; }
+    void Start(ModuleContext&) override { trace_.events += 'S'; }
+    void Stop() noexcept override { trace_.cleanup += 's'; }
+    void OnSessionActivated(const SessionContext&) noexcept override { trace_.events += 'A'; }
+    void OnSessionDeactivating(const SessionContext&) noexcept override { trace_.events += 'a'; }
+    std::unique_ptr<Game> CreateGame(const Scene& scene, SessionContext& session) override
+    {
+        return std::make_unique<Simulation>(
+            trace_,
+            rule_,
+            static_cast<int>(session.Seed() + scene.name.size()),
+            fault_);
+    }
+
+private:
+    Trace& trace_;
+    int rule_;
+    char fault_;
+};
+
+void ReplaySessions()
+{
+    using Inputs = Engine::Replay::Inputs;
+    Trace live, first, second, attempt;
+    Engine engine({.gameplay = [&] { return std::make_unique<ReplayModule>(live, 1); }});
+    auto host = engine.Host();
+    Scene scene;
+    scene.name = "abc";
+    auto current = host.factory(scene, 2, GameMode::Play);
+    Check(!engine.ReplayUnavailable().empty());
+    host.activate(*current);
+    Check(engine.ReplayUnavailable().empty());
+    auto inputs = std::make_shared<Inputs>(5);
+    (*inputs)[1].Set(Key::D, true);
+    (*inputs)[4].Set(Key::D, true);
+    auto begin = [&](Trace& trace, int rule, char fault = 0)
+    {
+        return engine.BeginReplay(
+            std::make_shared<Lifetime>(trace, 'L'),
+            [&] { return std::make_unique<ReplayModule>(trace, rule, fault); },
+            scene,
+            2,
+            inputs);
+    };
+    auto zero = engine.BeginReplay(
+        std::make_shared<Lifetime>(attempt, 'L'),
+        [&] { return std::make_unique<ReplayModule>(attempt, 1); },
+        scene,
+        2,
+        std::make_shared<Inputs>());
+    Check(zero->Advance(0) && zero->PreparedFrame().labels.front().text == "5" && attempt.events == "SDI");
+    zero.reset();
+    Check(attempt.cleanup == "xsdL");
+    for (char fault : std::string("tDIP"))
+    {
+        attempt.events.clear();
+        attempt.cleanup.clear();
+        auto trial = begin(attempt, 2, fault);
+        try
+        {
+            (void)trial->Advance(9);
+            (void)trial->PositionOf("actor");
+            Check(false);
+        }
+        catch (const std::runtime_error& error)
+        {
+            Check(std::string_view(error.what()) == "gameplay fault");
+        }
+        Reject([&] { (void)trial->Commit(); });
+        Check(attempt.events.ends_with('e') && !attempt.events.contains('A') && attempt.cleanup == "xsdL");
+        current->Tick({});
+    }
+    attempt.cleanup.clear();
+    attempt.events.clear();
+    auto cancelled = begin(attempt, 2);
+    Check(!cancelled->Advance(2) && cancelled->Cursor() == 2);
+    cancelled.reset();
+    Check(attempt.cleanup == "xsdL");
+    Check(attempt.events == "Stt" && live.events == "SDIAtttt");
+    attempt.events.clear();
+    attempt.cleanup.clear();
+    auto stale = begin(attempt, 2);
+    Check(stale->Advance(5));
+    auto next = host.factory(scene, 2, GameMode::Play);
+    host.activate(*next);
+    current = std::move(next);
+    Reject([&] { (void)stale->Commit(); });
+    Check(attempt.events == "StttttDI" && attempt.cleanup == "xsdL");
+    Check(live.events == "SDIAttttDIaA");
+    current->Tick({});
+    Check(current->Inspect().score == 9);
+    for (auto rule : {2, 3})
+    {
+        auto& trace = rule == 2 ? first : second;
+        auto trial = begin(trace, rule);
+        Reject([&] { (void)trial->Commit(); });
+        Reject([&] { (void)trial->PreparedFrame(); });
+        Check(!trial->Advance(1) && !trial->Advance(3) && trial->Cursor() == 4 && trace.events == "Stttt");
+        Check(trial->Advance(8) && trial->Advance(1) && trial->Cursor() == 5 && trace.events == "StttttDI");
+        Trace reference;
+        Engine fresh({.gameplay = [&] { return std::make_unique<ReplayModule>(reference, rule); }});
+        auto expected = fresh.Host().factory(scene, 2, GameMode::Play);
+        fresh.Host().activate(*expected);
+        for (const auto& sample : *inputs) expected->Tick(sample);
+        Check(trial->PositionOf("actor") == expected->PositionOf("actor"));
+        Check(trial->PreparedFrame().labels.front().text == std::to_string(expected->Inspect().score));
+        auto replacement = trial->Commit();
+        Check(trace.events == "StttttDIA");
+        Reject([&] { (void)trial->Commit(); });
+        Reject([&] { current->Tick({}); });
+        current = std::move(replacement);
+        Check(current->Inspect().outcome == expected->Inspect().outcome);
+    }
+    Check(live.events == "SDIAttttDIaAtIa");
+    Check(first.events.ends_with('a') && first.cleanup == "xsdL");
+}
+
+void ReplayServices()
+{
+    Trace trace;
+    Engine engine(
+        {.residents = {Provide(trace)},
+         .gameplay = [&] { return std::make_unique<Observed>(trace); },
+         .needs = {Interface<Audio>("Audio")}});
+    auto current = engine.Host().factory({}, 42, GameMode::Play);
+    engine.Host().activate(*current);
+    auto events = trace.events;
+    Check(engine.ReplayUnavailable().contains("services"));
+    Reject(
+        [&]
+        {
+            (void)engine.BeginReplay(
+                std::make_shared<int>(1),
+                [&]
+                {
+                    trace.events += '!';
+                    return std::make_unique<Observed>(trace);
+                },
+                {},
+                42,
+                std::make_shared<Engine::Replay::Inputs>());
+        });
+    Check(trace.events == events && trace.plays == 1);
+    current->Tick({});
+    Check(trace.plays == 2);
+}
+
 void FailedReplacements()
 {
     Trace trace;
@@ -456,6 +646,8 @@ int Play(Resident provider)
 void Test()
 {
     SessionCycle();
+    ReplaySessions();
+    ReplayServices();
     FailedReplacements();
     Replacement();
     Trace desktop;

@@ -5,6 +5,7 @@
 #include <keke_core/type_id.hpp>
 #include <keke_scene/schema.hpp>
 #include <memory>
+#include <memory_resource>
 #include <unordered_map>
 #include <vector>
 
@@ -188,7 +189,42 @@ struct Composition
 
 class Engine
 {
+    struct Sessions;
+
 public:
+    // Destroy the operation without committing to abandon a candidate.
+    class Replay
+    {
+    public:
+        using Inputs = std::pmr::vector<Input>;
+        [[nodiscard]] std::size_t Cursor() const noexcept { return cursor_; }
+        // Returns true once the final draw and inspection have both succeeded.
+        [[nodiscard]] bool Advance(std::size_t count);
+        [[nodiscard]] Frame& PreparedFrame();
+        [[nodiscard]] std::optional<V3> PositionOf(std::string_view id);
+        [[nodiscard]] std::unique_ptr<Game> Commit();
+
+    private:
+        friend class Engine;
+        Replay(const std::shared_ptr<Sessions>& owner, std::shared_ptr<const Inputs> inputs);
+        [[nodiscard]] std::shared_ptr<Sessions> Current();
+        std::weak_ptr<Sessions> owner_;
+        std::uint64_t activation_;
+        std::shared_ptr<const Inputs> inputs_;
+        std::size_t cursor_{};
+        Frame frame_;
+        std::unique_ptr<Game> candidate_;
+        bool ready_{};
+    };
+    [[nodiscard]] std::string_view ReplayUnavailable() const noexcept;
+    // The caller freezes the recording until the operation is released.
+    [[nodiscard]] std::unique_ptr<Replay> BeginReplay(
+        std::shared_ptr<void> code,
+        const GameplayFactory& factory,
+        const Scene& scene,
+        std::uint64_t seed,
+        std::shared_ptr<const Replay::Inputs> inputs);
+
     explicit Engine(const Composition& project = {});
     ~Engine() { Shutdown(); }
     Engine(const Engine&) = delete;
@@ -206,7 +242,12 @@ public:
 private:
     void Activate(Game& game) noexcept;
     struct Generation;
-    struct Sessions;
+    std::unique_ptr<Game> ConstructReplacement(
+        std::shared_ptr<void> code,
+        const GameplayFactory& factory,
+        const Scene& scene,
+        std::uint64_t seed,
+        GameMode mode);
     std::unique_ptr<Game>
     Prepare(const std::shared_ptr<Generation>& generation, const Scene& scene, std::uint64_t seed, GameMode mode);
     std::vector<ModuleContext> views_;
