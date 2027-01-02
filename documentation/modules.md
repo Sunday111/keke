@@ -12,7 +12,7 @@ Run `yae run keke_module_tests` to exercise two independent engines, service loo
 
 ## Static projects
 
-A version 2 `game.keke.json` names the gameplay target in `game`, the scene relative to the manifest in `scene`, and lists explicit resident roots in `modules` and editor roots in `editorModules`. Switchyard is the reference project. The CLI uses the source scene. Keep the standalone default in `content/<game>/scene.json`.
+A version 2 `game.keke.json` uses `game` as the executable prefix and `gameplay` as the gameplay target (defaulting to `game`). It names the scene relative to the manifest in `scene` and lists explicit resident roots in `modules` and editor roots in `editorModules`. Switchyard is the reference project. The CLI uses the source scene. Keep the standalone default in `content/<game>/scene.json`.
 
 Place `<target>.keke.json` beside a configured static library's YAE manifest. Use `{"kind": "gameplay", "target": "my_game"}` for gameplay. Export `extern "C" keke::GameModule* Make_my_game()` returning a new module owned by the engine. A resident factory named `keke::Make_<target>()` returns `std::unique_ptr<keke::Module>`.
 

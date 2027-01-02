@@ -13,7 +13,7 @@ python3 tools/create_game.py beacon_walk --template hybrid --output "$workspace/
 yae workspace create "$workspace" --project_dir "$workspace/beacon_walk"
 cd "$workspace/beacon_walk"
 yae lock
-yae build beacon_walk_cli
+yae build beacon_walk_dev beacon_walk_cli
 scene=modules/beacon_walk_gameplay/content/beacon_walk/scene.json
 ../build/bin/beacon_walk_cli validate --project "$scene" --json
 ../build/bin/beacon_walk_cli scenario run tests/scenarios/smoke.json --project "$scene" --json

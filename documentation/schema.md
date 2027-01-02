@@ -1,6 +1,6 @@
 # Native component schemas
 
-The `keke_scene` module maps authored field keys to native C++ members. A component can be used in code without a schema. Declare a schema to expose selected fields to scene files, the inspector and the CLI. The starter project's [Spinner schema](../templates/schema.hpp.in) defines the editable fields. Its [gameplay implementation](../templates/game.cpp.in) attaches the component and updates it each tick.
+The `keke_scene` module maps authored field keys to native C++ members. A component can be used in code without a schema. Declare a schema to expose selected fields to scene files, the inspector and the CLI. The starter project's [Spinner schema](../templates/schema.cpp.in) defines the editable fields. Its [gameplay implementation](../templates/game.cpp.in) attaches the component and updates it each tick.
 
 Declare each component with `KEKE_COMPONENT(Type, Parent, "GUID")` in its public section. Supply its direct component base and a unique, nonzero GUID. Keep the GUID stable across renames and gameplay reloads. The world uses the reflected hierarchy for component lookup. The serialised schema key is independent of this C++ identifier.
 
@@ -35,13 +35,13 @@ keke::ComponentSchema<Lantern> LanternSchema()
 
 Use a stable, nonempty key for each type and field. Dots separate CLI path segments and cannot appear in a key. Keep the same key when renaming a C++ member or a display label. The member pointer supplies the type. Here `elapsed` is runtime-only because the declaration omits it.
 
-Register the same definitions once at startup in the editor, player and CLI, before loading scenes, querying metadata or starting worker threads.
+Use a resident CPU module listed in `modules` to register the same definitions once at startup in the editor, player and CLI, before loading scenes, querying metadata or starting worker threads.
 
 ```cpp
-keke::SceneRegistration registration;
-registration.Register(LanternSchema());
-auto context = registration.Finish();
-return keke::RunPlayer(argc, argv, "lantern", {.factory = keke::CreateGame, .context = context});
+void Register(keke::ModuleRegistration& registration) override
+{
+    registration.RegisterSchema(LanternSchema());
+}
 ```
 
 Each host supplies its factory and completed scene context. Pass the same context to `LoadScene`, `SceneFromJson` and `ReviewPrefabs` for that host. Scenes share the host’s bindings for validation and subsequent prefab operations. Complete these operations before shutting down a [module engine](modules.md). Its shutdown removes custom bindings even from retained scenes. Omitting the context selects an empty schema set. Registration rejects duplicate types, duplicate field keys and invalid defaults. Use default-constructible components whose constructors initialise local values without accessing an owner. Noncopyable components are supported. Schema checks must depend only on authored state.

@@ -110,10 +110,6 @@ private:
 };
 }  // namespace
 
-std::unique_ptr<Game> CreateGame(const Scene& scene, std::uint64_t, GameMode mode)
-{
-    return std::make_unique<Switchyard>(scene, mode);
-}
 namespace
 {
 class SwitchyardModule final : public GameModule

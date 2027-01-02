@@ -1,18 +1,12 @@
-# Migrating an existing game
+# Migrating a game to project version 2
 
-In the game package's dependency list replace the three Keke packages with `["keke"]`.
-In player and editor module dependencies replace `keke_desktop` with `keke_app` and include
-`<keke_app/host.hpp>` at the entry points. Follow [workspace setup](getting-started.md#workspace-setup) and run `yae lock` from the game directory to pin the updated dependencies. Run `yae configure` to regenerate the build. For standalone packages, copy the current [packaging tool](../tools/package.py) into the game's `tools/` directory.
+This change breaks the version 1 entry points. Generate a temporary project with [create_game.py](../tools/create_game.py) to compare the module layout. Keep your original game ID, name, rendering settings and content paths. Do not regenerate over an existing project.
 
-Declare each component in its public section with `KEKE_COMPONENT(Type, Parent, "GUID")`.
-Give each type its own nonzero GUID. Keep it stable across rebuilds. Use the
-[scene registration example](schema.md) to build a context before loading scenes.
+1. Depend on the `keke` package. Keep the existing player, CLI and editor executable names. Set `version` to 2 in `game.keke.json`, set `game` to their common target prefix and set `gameplay` to the static gameplay target. The latter defaults to `game`. Keep `scene` relative to the manifest. Add `modules` and `editorModules` arrays, initially empty.
+2. Put a [module descriptor](modules.md) beside each lifecycle target's YAE manifest. Give each concrete module and component its own stable nonzero reflected GUID. Move the old game factory body into `GameModule::CreateGame`. Obtain the mode and seed from the borrowed session context. Export the typed C factory `Make_<gameplay>` as in [the gameplay template](../templates/game.cpp.in).
+3. Move persistent settings, validation and migrations into a resident CPU module. List it in `modules` and register its schemas during `Module::Register`. Link it from gameplay through YAE. Keep fixed updates and transient state in gameplay. See [Spinner registration](../templates/schema.cpp.in) and [schema authoring](schema.md).
+4. Always build the static `<game>_editor_extension`. Use [the empty extension](../templates/extension.cpp.in) or register panels from its `Configure` method. Put shared calculations in a separate CPU library. Resident code must never link to gameplay.
+5. Replace the entry points with the [player](../templates/player.cpp.in), [CLI](../templates/cli.cpp.in) and [editor](../templates/editor.cpp.in) templates, substituting your target prefix for `@GAME@`. Link the respective hosts `keke_app`, `keke_cli` and `keke_editor` plus `keke_module`. The generated composition links the selected modules directly. Remove the old global game factory and editor configuration callback.
+6. Update the Keke pin and follow [workspace setup](getting-started.md#workspace-setup). Regenerate CMake with `yae configure`, then build `<game>_dev` and `<game>_cli`. Run the editor and player directly. Pass `--manifest game.keke.json` to use the authored scene in the player. Without it the player reads staged external content.
 
-Pass a `keke::GameHost` as the fourth argument to `RunPlayer` and `RunCli`.
-Use `{.factory = keke::CreateGame}` for a game without custom schemas or
-`{.factory = keke::CreateGame, .context = context}` for a game with registered schemas.
-
-For `RunEditor`, pass `KEKE_PROJECT_MANIFEST` fourth, the same host fifth and
-the optional panel configuration callback sixth. The
-build locates the nearest `game.keke.json` above the editor module. Set its
-`scene` field to the source scene path relative to the manifest.
+[LLVM reload](getting-started.md) is optional and editor-only. Copy the current [packaging tool](../tools/package.py) into the game’s tools directory and follow [distribution instructions](packaging.md) for third-party runtime files.

@@ -16,7 +16,7 @@ class HotReloadTest(unittest.TestCase):
             build = root / "build"
             game = root / "gameplay"
             game.mkdir()
-            (root / "game.keke.json").write_text("{}")
+            (root / "game.keke.json").write_text('{"version":2,"game":"sample","gameplay":"sample_gameplay"}')
             (root / "CMakeLists.txt").write_text(f"""
 cmake_minimum_required(VERSION 3.29)
 project(reload LANGUAGES C CXX)
@@ -65,7 +65,7 @@ target_link_libraries(sample_editor PRIVATE keke_editor sample_gameplay)
                     (game / "game.cpp").rename(game / "moved.cpp")
                     self.assertEqual(reload(), {"moved.cpp.o"})
                     manifest = root / "game.keke.json"
-                    manifest.write_text('{"version": 1}')
+                    manifest.write_text('{"version":2,"game":"sample","gameplay":"sample_gameplay","scene":"changed"}')
                     reload(succeeds=False)
                     editor.communicate()
                     run("ninja", "-C", build, "sample_editor")

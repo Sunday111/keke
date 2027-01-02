@@ -1,0 +1,12 @@
+#include <keke_cli/cli.hpp>
+
+#include "keke_project.hpp"
+int main(int argc, char** argv)
+{
+    return keke::RunProject(
+        argc,
+        argv,
+        keke::Project,
+        [&](keke::Engine& engine)
+        { return keke::RunCli(argc, argv, "@GAME@", engine.Host(), keke::ProjectScene); });
+}

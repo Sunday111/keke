@@ -1,0 +1,22 @@
+#include <keke_editor/extension.hpp>
+namespace keke
+{
+namespace
+{
+class Extension final : public EditorExtension
+{
+public:
+    static constexpr auto ReflectType()
+    {
+        return refl::StaticClassTypeInfo<Extension>(
+            "@EXTENSION@",
+            TypeId::Create("@MODULE_GUID@"));
+    }
+    [[nodiscard]] TypeId GetTypeId() const noexcept override { return TypeIdOf<Extension>(); }
+};
+}  // namespace
+std::unique_ptr<EditorExtension> Make_@EXTENSION@()
+{
+    return std::make_unique<Extension>();
+}
+}  // namespace keke

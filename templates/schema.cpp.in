@@ -1,0 +1,44 @@
+#include <cmath>
+#include <keke_module/module.hpp>
+#include <@SCHEMA@/schema.hpp>
+
+namespace keke
+{
+namespace
+{
+ComponentSchema<SpinnerSettings> SpinnerSchema()
+{
+    ComponentSchema<SpinnerSettings> schema("spinner");
+    schema.Field<&SpinnerSettings::angular_speed>("angular_speed", "Angular speed", {.unit = "rad/s"});
+    schema.Check(
+        [](const SpinnerSettings& spinner)
+        {
+            if (std::abs(spinner.angular_speed) > 20.f) throw std::invalid_argument("Angular speed exceeds 20 rad/s");
+        });
+    return schema;
+}
+
+class Schemas final : public Module
+{
+public:
+    static constexpr auto ReflectType()
+    {
+        return refl::StaticClassTypeInfo<Schemas>("@SCHEMA@", TypeId::Create("@MODULE_GUID@"));
+    }
+    [[nodiscard]] TypeId GetTypeId() const noexcept override { return TypeIdOf<Schemas>(); }
+    void Register(ModuleRegistration& registration) override { registration.RegisterSchema(SpinnerSchema()); }
+};
+}  // namespace
+
+SpinnerSettings ReadSpinner(const Object& object)
+{
+    SpinnerSettings settings;
+    SpinnerSchema().Restore(settings, object);
+    return settings;
+}
+
+std::unique_ptr<Module> Make_@SCHEMA@()
+{
+    return std::make_unique<Schemas>();
+}
+}  // namespace keke

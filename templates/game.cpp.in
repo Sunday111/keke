@@ -1,19 +1,30 @@
 #include <algorithm>
 #include <cmath>
 #include <keke_game/game.hpp>
-#include <keke_scene/schema.hpp>
+#include <keke_module/module.hpp>
 #include <keke_scene/visuals.hpp>
 #include <keke_world/world.hpp>
 #include <stdexcept>
 #include <string_view>
 #include <map>
 
-#include "@GAMEPLAY@/schema.hpp"
+#include "@SCHEMA@/schema.hpp"
 
 namespace keke
 {
 namespace
 {
+class Spinner final : public Component
+{
+public:
+    KEKE_COMPONENT(Spinner, Component, "@SPINNER_GUID@")
+    float angular_speed{};
+    float angle{};
+
+private:
+    void OnFixedUpdate(const FixedStep& step) override { angle += angular_speed * step.Seconds(); }
+};
+
 class Movement final : public Component
 {
 public:
@@ -54,7 +65,7 @@ public:
             if (source.components.contains("spinner"))
             {
                 auto& spinner = object.AddComponent<Spinner>();
-                SpinnerSchema().Restore(spinner, source);
+                spinner.angular_speed = ReadSpinner(source).angular_speed;
             }
         }
         if (!movement_ || !goal_) throw std::invalid_argument("The scene needs player and goal objects");
@@ -121,15 +132,24 @@ private:
     Movement* movement_{};
     bool won_{};
 };
+
+class Gameplay final : public GameModule
+{
+public:
+    static constexpr auto ReflectType()
+    {
+        return refl::StaticClassTypeInfo<Gameplay>("@GAMEPLAY@", TypeId::Create("@MODULE_GUID@"));
+    }
+    [[nodiscard]] TypeId GetTypeId() const noexcept override { return TypeIdOf<Gameplay>(); }
+    std::unique_ptr<Game> CreateGame(const Scene& scene, SessionContext& context) override
+    {
+        return std::make_unique<Beacon>(scene, context.Mode());
+    }
+};
 }  // namespace
 
-void Spinner::OnFixedUpdate(const FixedStep& step)
+extern "C" GameModule* Make_@GAMEPLAY@()
 {
-    angle += angular_speed * step.Seconds();
-}
-
-std::unique_ptr<Game> CreateGame(const Scene& scene, std::uint64_t, GameMode mode)
-{
-    return std::make_unique<Beacon>(scene, mode);
+    return std::make_unique<Gameplay>().release();
 }
 }  // namespace keke

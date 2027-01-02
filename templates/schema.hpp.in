@@ -1,36 +1,11 @@
 #pragma once
-#include <keke_scene/schema.hpp>
-#include <keke_world/world.hpp>
+#include <keke_game/game.hpp>
 
 namespace keke
 {
-class Spinner final : public Component
+struct SpinnerSettings
 {
-public:
-    KEKE_COMPONENT(Spinner, Component, "@TYPE_GUID@")
     float angular_speed = 1.5f;
-    float angle = 0.f;
-
-private:
-    void OnFixedUpdate(const FixedStep& step) override;
 };
-
-inline ComponentSchema<Spinner> SpinnerSchema()
-{
-    ComponentSchema<Spinner> schema("spinner");
-    schema.Field<&Spinner::angular_speed>("angular_speed", "Angular speed", {.unit = "rad/s"});
-    schema.Check(
-        [](const Spinner& spinner)
-        {
-            if (std::abs(spinner.angular_speed) > 20.f) throw std::invalid_argument("Angular speed exceeds 20 rad/s");
-        });
-    return schema;
-}
-
-inline SceneContext GameSchemas()
-{
-    SceneRegistration registration;
-    registration.Register(SpinnerSchema());
-    return registration.Finish();
-}
+SpinnerSettings ReadSpinner(const Object& object);
 }  // namespace keke

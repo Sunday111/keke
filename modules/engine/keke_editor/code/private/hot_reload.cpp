@@ -126,19 +126,10 @@ GameplayCode::GameplayCode(std::string_view slug, std::string_view target) : lin
     linker_->jit = Checked(builder.create());
     auto& jit = *linker_->jit;
     Check(jit.addObjectFile(std::move(image)));
-    auto symbol =
-        target.empty() ? std::string("_ZN4keke10CreateGameERKNS_5SceneEmNS_8GameModeE") : "Make_" + std::string(target);
-    auto address = Checked(jit.lookup(symbol));
+    auto address = Checked(jit.lookup("Make_" + std::string(target)));
     Check(jit.initialize(jit.getMainJITDylib()));
     linker_->initialized = true;
-    if (target.empty())
-    {
-        factory = address.toPtr<decltype(factory)>();
-    }
-    else
-    {
-        module = address.toPtr<decltype(module)>();
-    }
+    module = address.toPtr<decltype(module)>();
 }
 
 GameplayCode::~GameplayCode() = default;

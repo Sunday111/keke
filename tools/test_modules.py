@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "modules/engine/keke_module"))
-from resolve import configure
+from resolve import configure, resolve
 
 
 class Modules(unittest.TestCase):
@@ -57,6 +57,17 @@ class Modules(unittest.TestCase):
         self.module("clock", provides={"demo::Audio": "demo/audio.hpp"})
         with self.assertRaisesRegex(ValueError, "one provider"):
             configure(self.inventory)
+
+    def test_project_names_are_not_library_names(self):
+        for name in ("x11_racer", "llvm_game"):
+            game, schema, host = name + "_gameplay", name + "_schema", name + "_cli"
+            modules = {game: {"kind": "gameplay"}, schema: {"kind": "resident"}}
+            links = {game: [schema]}
+            self.assertEqual(resolve(game, [], "cli", modules, links, host), [schema])
+            for dep in ("X11::X11", "LLVM"):
+                links[schema] = [dep]
+                with self.assertRaisesRegex(ValueError, "dependency"):
+                    resolve(game, [], "cli", modules, links, host)
 
     def test_host_boundaries(self):
         for backend in ("ALSA::ALSA", "OpenGL::OpenGL", "SDL2::SDL2", "SDL2::SDL2-static", "PulseAudio::PulseAudio", "PkgConfig::libpulse-simple", "libjack.so", "/usr/lib/libGL.so.1",
