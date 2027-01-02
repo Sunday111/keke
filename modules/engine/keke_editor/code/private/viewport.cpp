@@ -10,6 +10,10 @@
 
 namespace keke
 {
+namespace
+{
+constexpr auto reattach = "Reattach viewport";
+}
 void Viewport::Attach(klvk::Application& app)
 {
     gpu_.emplace(app);
@@ -77,7 +81,7 @@ void Viewport::Layout(kiki::Context& ui, bool can_close)
     const bool native = gpu_ && gpu_->GetApplication().CanOpenWindows();
     if (native)
     {
-        ui.SameLine();
+        if (ui.Available().x() >= 225 * ui.Scale()) ui.SameLine();
         if (ui.Button(window ? "Reattach" : "Detach")) move_host = true;
     }
     if (!native || ui.Available().x() >= 390 * ui.Scale()) ui.SameLine();
@@ -352,6 +356,12 @@ void Viewports::Resolve(kiki::Context& main)
             chosen->temporary = !chosen->game;
             chosen->used = ++clock_;
             Focus(chosen);
+            if (Native())
+            {
+                auto& host = chosen->window ? *chosen->window : app_->GetWindow();
+                if (!host.HasInputFocus()) host.Restore();
+                chosen->Ui(main).Focus(0);
+            }
         }
     }
     for (auto& view : items)
@@ -406,6 +416,7 @@ void Viewports::FinishInput(kiki::Context& ui)
 bool Viewports::Changed()
 {
     bool changed = dock.TakeLayoutChange() || dirty_;
+    if (changed) RememberDocks();
     dirty_ = false;
     for (auto& view : items) changed |= std::exchange(view.changed, false) || view.close;
     return changed;
@@ -420,17 +431,11 @@ std::string Viewports::Save() const
         auto& entry = views.emplace_back(nlohmann::json{{"id", view.number}, {"game", view.game}});
         if (view.fixed_) entry["size"] = {view.fixed_->x(), view.fixed_->y()};
     }
-    auto layout = dock.SaveLayout();
+    // Persist a docked layout without changing the live selection.
+    auto restored = dock;
     for (const auto& view : items)
-    {
-        if (!view.window || view.close) continue;
-        const auto home = view.home == kiki::Dock::Left     ? "Left"
-                          : view.home == kiki::Dock::Right  ? "Right"
-                          : view.home == kiki::Dock::Bottom ? "Bottom"
-                                                            : "Center";
-        layout += "\"" + view.id + "\" " + home + " 0 40 80 295 320\n";
-    }
-    return "views1 " + views.dump() + "\n" + layout;
+        if (view.window && !view.close) restored.Register(view.id, view.home);
+    return "views1 " + views.dump() + "\n" + restored.SaveLayout();
 }
 
 bool Viewports::Load(kiki::Context& ui, std::string_view layout)
@@ -486,7 +491,11 @@ bool Viewports::Load(kiki::Context& ui, std::string_view layout)
                 view.fixed_ = Viewport::Size{size.at(0).get<uint32_t>(), size.at(1).get<uint32_t>()};
             }
         }
-        if (dock.LoadLayout(layout.substr(end + 1))) return true;
+        if (dock.LoadLayout(layout.substr(end + 1)))
+        {
+            RememberDocks();
+            return true;
+        }
     }
     catch (const std::exception&)
     {
@@ -494,23 +503,23 @@ bool Viewports::Load(kiki::Context& ui, std::string_view layout)
     Reset(ui, false);
     return false;
 }
-namespace
+
+void Viewports::RememberDocks()
 {
-kiki::Dock SavedDock(const kiki::DockSpace& dock, const std::string& id)
-{
+    // Kiki exposes dock positions in the saved layout. Floating retains the last dock.
     std::istringstream layout(dock.SaveLayout());
     std::string line, name, side;
     while (std::getline(layout, line))
     {
-        if (!(std::istringstream(line) >> std::quoted(name) >> side) || name != id) continue;
-        if (side == "Left") return kiki::Dock::Left;
-        if (side == "Right") return kiki::Dock::Right;
-        if (side == "Bottom") return kiki::Dock::Bottom;
-        break;
+        if (!(std::istringstream(line) >> std::quoted(name) >> side)) continue;
+        auto* view = Find(name);
+        if (!view) continue;
+        if (side == "Left") view->home = kiki::Dock::Left;
+        if (side == "Right") view->home = kiki::Dock::Right;
+        if (side == "Bottom") view->home = kiki::Dock::Bottom;
+        if (side == "Center") view->home = kiki::Dock::Center;
     }
-    return kiki::Dock::Center;
 }
-}  // namespace
 
 void Viewports::Close(kiki::Context& ui, Viewport& view)
 {
@@ -524,10 +533,8 @@ void Viewports::Detach(Viewport& view)
 {
     // All native hosts share the same UI texture registry. Keep the old target
     // until the first successful Fit resize in the destination.
-    const auto home = SavedDock(dock, view.id);
     auto& window = app_->OpenWindow("Keke / " + view.id, {800, 520});
     dock.Remove(app_->GetUi(), view.id);
-    view.home = home;
     view.window = &window;
     view.camera.CancelDrag();
     transfer_ = true;
@@ -585,6 +592,7 @@ void Viewports::BetweenFrames()
             }
             catch (const std::exception& ex)
             {
+                if (playing_ && focus_ == &view) ui.Focus(0);
                 failure_ = ex.what();
             }
         }
@@ -612,25 +620,16 @@ void Viewports::BetweenFrames()
 void Viewports::WindowControls(kiki::Context& ui)
 {
     if (!app_ || !app_->CanOpenWindows()) return;
-    if (ui.Button("New Game Window")) open_ = true;
+    if (ui.Button("New Game Window"))
+    {
+        open_ = true;
+        ui.Focus(0);
+    }
     ui.SameLine();
     if (std::ranges::any_of(items, [](const auto& view) { return view.window != nullptr; }))
     {
-        constexpr auto label = "Reattach viewport";
-        if (ui.Button("Reattach")) ui.OpenModal(label);
+        if (ui.Button("Reattach")) ui.OpenModal(reattach);
         ui.SameLine();
-        if (ui.BeginModal(label))
-        {
-            for (auto& view : items)
-                if (view.window && ui.Button(view.id))
-                {
-                    view.move_host = true;
-                    ui.CloseModal();
-                    break;
-                }
-            if (ui.Button("Cancel")) ui.CloseModal();
-            ui.EndModal();
-        }
     }
     if (!failure_.empty())
     {
@@ -638,6 +637,22 @@ void Viewports::WindowControls(kiki::Context& ui)
         ui.SameLine();
         if (ui.Button("Dismiss")) failure_.clear();
         ui.SameLine();
+    }
+}
+
+void Viewports::ReattachModal(kiki::Context& ui)
+{
+    if (ui.BeginModal(reattach))
+    {
+        for (auto& view : items)
+            if (view.window && ui.Button(view.id))
+            {
+                view.move_host = true;
+                ui.CloseModal();
+                break;
+            }
+        if (ui.Button("Cancel")) ui.CloseModal();
+        ui.EndModal();
     }
 }
 

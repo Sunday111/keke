@@ -84,6 +84,10 @@ To disable hot reload, run `yae configure -- -DKEKE_HOT_RELOAD=OFF` and rebuild.
 
 All views share one simulation. Play focuses the most recently used visible Game view. If necessary, it reveals your last view and temporarily switches it to Game until Stop. Click a Game image to control it. Click a Scene image to inspect the live geometry with the camera while the simulation keeps running. Draft editing resumes after Stop.
 
+Use **Detach** to move a Scene or Game view into its own native window. **New Game Window** opens another Game view directly, even before Play. Press F5 to play, F6 to pause or resume, F7 to step while paused and F8 to stop from the focused window. The main editor handles save prompts. **Run player** still launches a separate process.
+
+Use **Reattach** in the view or choose its name from **Reattach** in the main toolbar. The system close button also returns a detached view to its dock. It removes an extra window created with **New Game Window** if you have never docked it. The last view always returns to the editor. On restart, all surviving views open docked.
+
 **X** closes a view when there is more than one. The local layout remembers tabs, modes and resolutions. **Reset layout** returns to one view. Panel extensions should avoid the reserved names **Viewport** and **Viewport** followed by a space and a number.
 
 Drag the Viewport tab into the middle to float it. Drag the title bar to move the window or its lower-right corner to resize it. Drop its tab on the top strip of the centre to dock it again. A click through a covering panel or a letterbox bar never starts a gameplay drag.

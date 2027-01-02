@@ -68,6 +68,8 @@ public:
     void Attach(klvk::Application& app);
     void BetweenFrames();
     void WindowControls(kiki::Context& ui);
+    void ReattachModal(kiki::Context& ui);
+    bool Native() const { return app_ && app_->CanOpenWindows(); }
     void DrawWindows(kiki::Context& ui);
     bool MainDrawable() const { return !app_ || app_->GetWindow().Drawable(); }
     kiki::Context* Shortcuts(kiki::Context& main);
@@ -92,6 +94,7 @@ private:
     std::string failure_;
     Viewport* focus_{};
     unsigned Next();
+    void RememberDocks();
     void Return(Viewport& view);
     void Close(kiki::Context& ui, Viewport& view);
     void Detach(Viewport& view);

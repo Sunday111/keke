@@ -15,6 +15,18 @@
 #include <nlohmann/json.hpp>
 namespace keke
 {
+Application::Application(GameHost host) : host_(std::move(host))
+{
+    focus_ = GetEventManager().AddEventListener(
+        klvk::events::EventListener<klvk::events::OnFocusLost>::PtrFromFunctions(
+            [this](const auto&)
+            {
+                if (input_source_ == InputSource::SecondaryViewport) return;
+                if (input_source_ == InputSource::MainViewport) return ReleaseInput();
+                ticks_.LoseFocus();
+                last_cursor_.reset();
+            }));
+}
 int Application::Launch(int argc, char** argv, std::string_view slug)
 {
     bool report_project_error = false;
@@ -124,14 +136,6 @@ void Application::Initialize()
     klvk::Application::Initialize();
     SetClearColor(Renderer::Background);
     SetTargetFramerate(60);
-    focus_ = GetEventManager().AddEventListener(
-        klvk::events::EventListener<klvk::events::OnFocusLost>::PtrFromFunctions(
-            [this](const auto&)
-            {
-                if (secondary_input_) return;
-                ticks_.LoseFocus();
-                last_cursor_.reset();
-            }));
     renderer_ = std::make_unique<Renderer>(*this);
     Open(scene_);
 }
@@ -179,7 +183,9 @@ const Input& Application::SampleInput(kiki::Rect canvas, const kiki::ImageRegion
 {
     auto& input = ticks_.Pending();
     const auto& ui = source ? *source : GetUi();
-    secondary_input_ = &ui != &GetUi();
+    input_source_ = !source              ? InputSource::Player
+                    : source == &GetUi() ? InputSource::MainViewport
+                                         : InputSource::SecondaryViewport;
     if (mapping_.position != canvas.position || mapping_.size != canvas.size)
     {
         last_cursor_.reset();

@@ -293,9 +293,10 @@ private:
     }
     void BetweenFrames() override
     {
-        if (request_close_ || GetUi().HasModal())
+        const bool was_deciding = std::exchange(deciding_, request_close_ || GetUi().HasModal());
+        if (deciding_)
         {
-            if (GetWindow().Minimized() || !GetWindow().HasInputFocus()) GetWindow().Restore();
+            if (!was_deciding && (GetWindow().Minimized() || !GetWindow().HasInputFocus())) GetWindow().Restore();
             return;
         }
         editor_->Views().BetweenFrames();
@@ -309,7 +310,7 @@ private:
 #endif
         auto& editor = *editor_;
         bool close_requested = false;
-        if (request_close_ && GetWindow().Drawable())
+        if (request_close_)
         {
             request_close_ = false;
             GetWindow().CancelClose();
@@ -436,7 +437,7 @@ private:
             {
                 if (!paused_ && action == Action::None)
                 {
-                    if (request_close_ || GetUi().HasModal())
+                    if (GetUi().HasModal())
                     {
                         ResetInput();
                     }
@@ -492,6 +493,7 @@ private:
     std::string error_;
     std::string style_error_;
     bool paused_ = false, close_ = false;
+    bool deciding_{};
     mutable bool request_close_ = false;
 };
 }  // namespace

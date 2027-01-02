@@ -122,3 +122,9 @@ The editor accepts an optional `application` object in the klvk run configuratio
 Omit `viewport_size` to use the saved setting (Fit by default). Set `"view": "Viewport 2"` in a capture request to select another view. The default is `Viewport`. Hidden tabs produce no capture. On a visible viewport the editor writes a binary PPM of the game image with its HUD before editor gizmos. The adjacent `.ppm.json` records the view, selected graphics API, presentation frame, simulation tick, cumulative live gameplay draw count, Game mode, Play state, target size and displayed bounds in framebuffer pixels (left, top, width, height). Tick zero is the initial state. Display captures with `include_ui=false` omit the entire widget. Target captures are independent and require their own exit condition.
 
 Run `python3 tools/test_desktop.py --api vulkan` or `--api opengl` to compare the Switchyard player with the Game view at matching ticks. The OpenGL comparison allows small differences in colour rounding and edge coverage between the two framebuffer origins.
+
+## Native window check
+
+Run the Switchyard editor interactively with `--klvk run --api vulkan`, then repeat with `--api opengl`. Keep one Scene tab, add a Game viewport, press Play and detach Game. Open two more Game windows. To compare the HUD and tick, set a common capture size and request the same frame for each view by name. Keep each window visible during the capture. A compositor can suspend fully covered windows.
+
+Switch focus during a drag, detach Scene and minimise the main window. Try F6, F7 and F8 from different windows. Restore the main editor and reattach by name. Close an extra window and a detached tab with their system close buttons. Check that only the latter returns to the dock. With an unsaved edit, cancel closing the editor and verify the windows survive. Restart to check the docked layout, then reset it to one view. Offscreen runs omit native controls.

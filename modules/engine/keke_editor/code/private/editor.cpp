@@ -1312,8 +1312,10 @@ struct Editor::State
                 action = Action::Close;
             }
         }
-        ui.SameLine();
+        const bool wrap = views.Native() && ui.Size().x() < 1000 * ui.Scale();
+        if (!wrap) ui.SameLine();
         if (ui.Button("Add Viewport")) views.Add(ui);
+        if (wrap) ui.SameLine();
         ui.EndDisabled();
         if (action == Action::Play || action == Action::RunPlayer)
         {
@@ -1344,6 +1346,7 @@ struct Editor::State
 
     Action Modals(Ui& ui, Action action)
     {
+        views.ReattachModal(ui);
         if (ui.BeginModal(discard))
         {
             ui.Text("Open " + next_file.filename().string() + "?");
@@ -1556,7 +1559,7 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
         ui.LineHeight() * (framebuffer.x() < 800 * ui.Scale() ? 3.f : 2.f) + 2 * ui.Pixels(kiki::style::WindowPadding);
     const auto before = Version();
     const auto assets_before = AssetVersion();
-    if (ui.MouseClicked(kiki::ButtonId::Left)) state.dragging_asset.clear();
+    if (state.views.Shortcuts(ui) != &ui || ui.MouseClicked(kiki::ButtonId::Left)) state.dragging_asset.clear();
     const bool primary = state.views.MainDrawable();
     auto action = primary ? state.Toolbar(ui, toolbar, playing, paused, IsDirty(), status, *this) : Action::None;
     auto* keys = state.views.Shortcuts(ui);
@@ -1597,8 +1600,9 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
     if (playing || ui.KeyPressed(KeyCode::Escape)) state.dragging_asset.clear();
     const auto editable = [&](const Viewport& view)
     {
-        return frame && !view.GameView() && view.Visible() && !view.close && !state.review && before == Version() &&
-               assets_before == AssetVersion() && action != Action::Play && action != Action::Stop;
+        return keys == &view.Ui(ui) && frame && !view.GameView() && view.Visible() && !view.close && !state.review &&
+               before == Version() && assets_before == AssetVersion() && action != Action::Play &&
+               action != Action::Stop;
     };
     if (state.move && (playing || std::ranges::none_of(
                                       state.views.items,

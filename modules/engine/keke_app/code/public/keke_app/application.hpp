@@ -12,7 +12,7 @@ namespace keke
 class Application : public klvk::Application
 {
 public:
-    explicit Application(GameHost host) : host_(std::move(host)) {}
+    explicit Application(GameHost host);
     int Launch(int argc, char** argv, std::string_view slug);
     void Initialize() override;
     void Tick() override;
@@ -50,7 +50,13 @@ protected:
 private:
     std::filesystem::path scene_;
     FixedInput ticks_;
-    bool secondary_input_{};
+    enum class InputSource
+    {
+        Player,
+        MainViewport,
+        SecondaryViewport
+    };
+    InputSource input_source_ = InputSource::Player;
     klvk::events::EventSubscription focus_;
     kiki::Rect mapping_{};
     std::optional<V2> last_cursor_;
