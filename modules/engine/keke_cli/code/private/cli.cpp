@@ -498,7 +498,7 @@ Json Execute(
         {
             throw std::invalid_argument("Provide at least one check or a final expectation");
         }
-        return cli::Simulate(host.factory, scene, scenario);
+        return cli::Simulate(host, scene, scenario);
     }
     const bool capture = group == "capture";
     const auto ticks = clip::ParseNumber<std::uint64_t>(
@@ -513,7 +513,7 @@ Json Execute(
         if (!output) throw clip::ParseError("Capture requires --output FILE");
         return Capture(slug, path, fs::absolute(*output), ticks, seed, args);
     }
-    return cli::Simulate(host.factory, scene, {{"ticks", ticks}, {"seed", seed}});
+    return cli::Simulate(host, scene, {{"ticks", ticks}, {"seed", seed}});
 }
 }  // namespace
 

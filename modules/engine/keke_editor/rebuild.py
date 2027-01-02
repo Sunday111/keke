@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 
 
 def ninja(*args):
@@ -48,6 +49,12 @@ def rebuild(slug, pid):
     if current_game != game or current_resident != resident:
         raise RuntimeError("Editor dependencies changed. Rebuild and restart the editor.")
     check()
+    # Give the unwinder one set of non-overlapping records for the generation.
+    with tempfile.TemporaryDirectory(dir=".") as directory:
+        output = Path(directory) / "gameplay.o"
+        subprocess.run(["ld.bfd", "-r", "-o", output, *sorted(gameplay)], check=True)
+        check()
+        output.replace(f"gameplay-{pid}.o")
     for obj in sorted(gameplay):
         print("object:", Path(obj).resolve())
 

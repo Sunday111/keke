@@ -2,10 +2,11 @@
 #include "hot_reload.hpp"
 
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
+#include <llvm/ExecutionEngine/Orc/RTDyldObjectLinkingLayer.h>
+#include <llvm/ExecutionEngine/SectionMemoryManager.h>
 #include <llvm/Support/TargetSelect.h>
 
 #include <fstream>
-#include <sstream>
 
 #include "reload_platform.hpp"
 
@@ -13,18 +14,6 @@ namespace keke
 {
 namespace
 {
-std::vector<std::string> Rebuild(std::string_view slug)
-{
-    std::istringstream lines(RunGameplayBuild(slug));
-    std::vector<std::string> objects;
-    for (std::string line; std::getline(lines, line);)
-    {
-        if (line.starts_with("object: ")) objects.push_back(line.substr(8));
-    }
-    if (objects.empty()) throw std::runtime_error("No gameplay objects found");
-    return objects;
-}
-
 template <class T>
 T Checked(llvm::Expected<T> result)
 {
@@ -115,21 +104,41 @@ struct GameplayCode::Linker
     }
 };
 
-GameplayCode::GameplayCode(std::string_view slug) : linker_(std::make_unique<Linker>())
+GameplayCode::GameplayCode(std::string_view slug, std::string_view target) : linker_(std::make_unique<Linker>())
 {
-    auto objects = Rebuild(slug);
+    auto object = RunGameplayBuild(slug);
+    auto buffer = llvm::MemoryBuffer::getFile(object);
+    std::error_code ignored;
+    std::filesystem::remove(object, ignored);
+    auto image = Checked(llvm::errorOrToExpected(std::move(buffer)));
     llvm::InitializeNativeTarget();
     llvm::InitializeNativeTargetAsmPrinter();
-    linker_->jit = Checked(llvm::orc::LLJITBuilder().setNumCompileThreads(0).create());
+    // RuntimeDyld handles the merged ELF sections emitted by GNU ld -r.
+    llvm::orc::LLJITBuilder builder;
+    builder.setNumCompileThreads(0);
+    builder.setObjectLinkingLayerCreator(
+        [](llvm::orc::ExecutionSession& session, auto&...) -> llvm::Expected<std::unique_ptr<llvm::orc::ObjectLayer>>
+        {
+            return std::make_unique<llvm::orc::RTDyldObjectLinkingLayer>(
+                session,
+                [](const auto&...) { return std::make_unique<llvm::SectionMemoryManager>(); });
+        });
+    linker_->jit = Checked(builder.create());
     auto& jit = *linker_->jit;
-    for (auto& object : objects)
-    {
-        Check(jit.addObjectFile(Checked(llvm::errorOrToExpected(llvm::MemoryBuffer::getFile(object)))));
-    }
-    auto address = Checked(jit.lookup("_ZN4keke10CreateGameERKNS_5SceneEmNS_8GameModeE"));
+    Check(jit.addObjectFile(std::move(image)));
+    auto symbol =
+        target.empty() ? std::string("_ZN4keke10CreateGameERKNS_5SceneEmNS_8GameModeE") : "Make_" + std::string(target);
+    auto address = Checked(jit.lookup(symbol));
     Check(jit.initialize(jit.getMainJITDylib()));
     linker_->initialized = true;
-    factory = address.toPtr<decltype(factory)>();
+    if (target.empty())
+    {
+        factory = address.toPtr<decltype(factory)>();
+    }
+    else
+    {
+        module = address.toPtr<decltype(module)>();
+    }
 }
 
 GameplayCode::~GameplayCode() = default;

@@ -110,6 +110,8 @@ public:
         registration.RegisterSchema(std::move(schema));
     }
     void Start(ModuleContext&) override { trace_.events += 'A'; }
+    void OnSessionActivated(const SessionContext&) noexcept override { trace_.events += 'V'; }
+    void OnSessionDeactivating(const SessionContext&) noexcept override { trace_.events += 'v'; }
     void Stop() noexcept override { trace_.events += 'a'; }
     void Play() override { ++trace_.plays; }
     [[nodiscard]] int Count() const override { return trace_.plays; }
@@ -211,7 +213,7 @@ private:
     int score_{};
 };
 
-class TestModule final : public GameModule
+class TestModule : public GameModule
 {
 public:
     static constexpr auto ReflectType()
@@ -223,11 +225,208 @@ public:
     [[nodiscard]] TypeId GetTypeId() const noexcept override { return TypeIdOf<TestModule>(); }
     std::unique_ptr<Game> CreateGame(const Scene&, SessionContext& context) override
     {
-        Check(context.Mode() == GameMode::Play && context.Seed() == 42);
+        Check(context.Seed() == 42);
         Reject([&] { (void)context.Require<Counter>(); });
         return std::make_unique<TestGame>(context.Require<Audio>());
     }
 };
+
+class Observed final : public TestModule
+{
+public:
+    explicit Observed(Trace& trace) : trace_(trace) {}
+    ~Observed() override { trace_.events += 'd'; }
+    void Start(ModuleContext&) override { trace_.events += 'S'; }
+    void Stop() noexcept override { trace_.events += 's'; }
+    void OnSessionActivated(const SessionContext& view) noexcept override
+    {
+        view.Require<Audio>().Play();
+        trace_.events += 'G';
+    }
+    void OnSessionDeactivating(const SessionContext&) noexcept override { trace_.events += 'g'; }
+
+private:
+    Trace& trace_;
+};
+
+enum class Fault : std::uint8_t
+{
+    Start,
+    Create,
+    Draw,
+    Inspect,
+    Tick
+};
+struct GameplayError final : std::exception
+{
+    explicit GameplayError(Trace& state) : trace(state) {}
+    ~GameplayError() override { trace.events += 'e'; }
+    [[nodiscard]] const char* what() const noexcept override { return "gameplay fault"; }
+    Trace& trace;
+};
+class BrokenGame final : public Game
+{
+public:
+    BrokenGame(Trace& trace, Fault fault) : trace_(trace), fault_(fault) {}
+    ~BrokenGame() override { trace_.events += 'x'; }
+    void Tick(const Input&) override { throw GameplayError(trace_); }
+    void Draw(Frame&) const override
+    {
+        if (fault_ == Fault::Draw) throw GameplayError(trace_);
+    }
+    [[nodiscard]] Status Inspect() const override { throw GameplayError(trace_); }
+
+private:
+    Trace& trace_;
+    Fault fault_;
+};
+class BrokenModule final : public TestModule
+{
+public:
+    BrokenModule(Trace& trace, Fault fault) : trace_(trace), fault_(fault) {}
+    ~BrokenModule() override
+    {
+        trace_.events += 'd';
+        trace_.cleanup += 'd';
+    }
+    void Start(ModuleContext& view) override
+    {
+        auto own = std::move(view);
+        (void)own.Require<Audio>();
+        if (fault_ == Fault::Start) throw GameplayError(trace_);
+    }
+    void Stop() noexcept override { trace_.events += 's'; }
+    std::unique_ptr<Game> CreateGame(const Scene&, SessionContext&) override
+    {
+        if (fault_ == Fault::Create) throw GameplayError(trace_);
+        return std::make_unique<BrokenGame>(trace_, fault_);
+    }
+
+private:
+    Trace& trace_;
+    Fault fault_;
+};
+
+void FailedReplacements()
+{
+    Trace trace;
+    Engine engine(
+        {.residents = {Provide(trace)},
+         .gameplay = [&] { return std::make_unique<Observed>(trace); },
+         .needs = {Interface<Audio>("Audio")}});
+    auto create = engine.Host().factory;
+    auto current = create({}, 42, GameMode::Play);
+    engine.Host().activate(*current);
+    Frame frame;
+    for (auto failure : {Fault::Start, Fault::Create, Fault::Draw, Fault::Inspect, Fault::Tick})
+    {
+        trace.events.clear();
+        trace.cleanup.clear();
+        try
+        {
+            auto trial = engine.PrepareReplacement(
+                std::make_shared<Lifetime>(trace, 'L'),
+                [&] { return std::make_unique<BrokenModule>(trace, failure); },
+                frame,
+                {},
+                42,
+                failure == Fault::Tick ? GameMode::Preview : GameMode::Play);
+            Check(failure == Fault::Tick);
+            engine.Host().activate(*trial);
+            trial->Tick({});
+            Check(false);
+        }
+        catch (const std::runtime_error& error)
+        {
+            Check(std::string_view(error.what()) == "gameplay fault");
+        }
+        if (failure == Fault::Tick)
+        {
+            Check(trace.events == "gvVevx" && trace.cleanup.empty());
+            break;
+        }
+        Check(trace.events == (failure == Fault::Start ? "ed" : failure == Fault::Create ? "esd" : "exsd"));
+        Check(trace.cleanup == "dL");
+        current->Tick({});
+    }
+}
+
+void SessionCycle()
+{
+    Trace trace;
+    Engine engine(
+        {.residents = {Provide(trace)},
+         .gameplay = [&] { return std::make_unique<Observed>(trace); },
+         .needs = {Interface<Audio>("Audio")}});
+    auto host = engine.Host();
+    std::unique_ptr<Game> current;
+    for (auto mode : {GameMode::Preview, GameMode::Play, GameMode::Preview})
+    {
+        auto game = host.factory({}, 42, mode);
+        Frame frame;
+        game->Draw(frame);
+        host.activate(*game);
+        current = std::move(game);
+    }
+    current.reset();
+    Check(trace.events == "PRASVGgvVGgvVGgv");
+}
+
+void Replacement()
+{
+    Trace trace;
+    GameplayFactory factory = [&]
+    {
+        return std::make_unique<Observed>(trace);
+    };
+    std::unique_ptr<Game> current;
+    std::weak_ptr<int> retired;
+    {
+        Engine engine({.residents = {Provide(trace)}, .gameplay = factory, .needs = {Interface<Audio>("Audio")}});
+        auto create = engine.Host().factory;
+        current = create({}, 42, GameMode::Play);
+        engine.Host().activate(*current);
+        engine.Host().activate(*current);
+        Check(trace.events == "PRASVG");
+        Frame frame;
+        auto code = std::make_shared<int>(0);
+        retired = code;
+        try
+        {
+            (void)engine.PrepareReplacement(
+                code,
+                []() -> std::unique_ptr<GameModule> { throw std::runtime_error("rejected"); },
+                frame,
+                {},
+                42,
+                GameMode::Play);
+        }
+        catch (const std::runtime_error& error)
+        {
+            Check(std::string_view(error.what()) == "rejected");
+        }
+        auto rejected = engine.PrepareReplacement(code, factory, frame, {}, 42, GameMode::Play);
+        rejected.reset();
+        Check(trace.events == "PRASVGSsd");
+        current->Tick({});
+        Check(current->Inspect().score == 1 && trace.plays == 2);
+        auto pending = create({}, 42, GameMode::Play);
+        auto next = engine.PrepareReplacement(code, factory, frame, {}, 42, GameMode::Play);
+        code.reset();
+        engine.Host().activate(*next);
+        Reject([&] { engine.Host().activate(*current); });
+        Reject([&] { engine.Host().activate(*pending); });
+        pending.reset();
+        Reject([&] { current->Tick({}); });
+        current = std::move(next);
+        Check(trace.events == "PRASVGSsdSgvVGsd" && !retired.expired());
+        auto restart = create({}, 42, GameMode::Play);
+        engine.Host().activate(*restart);
+        current = std::move(restart);
+        Check(trace.events == "PRASVGSsdSgvVGsdgvVG");
+    }
+    Check(trace.events == "PRASVGSsdSgvVGsdgvVGgvsadp" && retired.expired());
+}
 
 class Silent final : public Module, public Audio
 {
@@ -248,12 +447,17 @@ int Play(Resident provider)
          .gameplay = [] { return std::make_unique<TestModule>(); },
          .needs = {Interface<Audio>("Audio")}});
     auto game = engine.Host().factory({}, 42, GameMode::Play);
+    Reject([&] { game->Tick({}); });
+    engine.Host().activate(*game);
     game->Tick({});
     return game->Inspect().score;
 }
 
 void Test()
 {
+    SessionCycle();
+    FailedReplacements();
+    Replacement();
     Trace desktop;
     const auto score = Play(Provide(desktop));
     Check(score == 1 && desktop.plays == 1);

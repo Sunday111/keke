@@ -12,6 +12,7 @@ namespace keke
 {
 class ModuleRegistration;
 class ModuleContext;
+class SessionContext;
 
 class Module
 {
@@ -20,6 +21,8 @@ public:
     [[nodiscard]] virtual TypeId GetTypeId() const noexcept = 0;
     virtual void Register(ModuleRegistration&) {}
     virtual void Start(ModuleContext&) {}
+    virtual void OnSessionActivated(const SessionContext&) noexcept {}
+    virtual void OnSessionDeactivating(const SessionContext&) noexcept {}
     virtual void Stop() noexcept {}
 };
 
@@ -120,7 +123,7 @@ public:
     [[nodiscard]] T& Require() const
     {
         auto it = services_.find(TypeIdOf<T>());
-        if (it == services_.end() || it->second.token != &detail::service_token<T>)
+        if (it == services_.end() || it->second.name != refl::GetStaticTypeInfo<T>().type_name)
         {
             throw std::logic_error("Unavailable service " + std::string(refl::GetStaticTypeInfo<T>().type_name));
         }
@@ -137,6 +140,9 @@ private:
 class SessionContext
 {
 public:
+    // CreateGame borrows the same view later supplied to the session hooks.
+    SessionContext(const SessionContext&) = default;
+    SessionContext& operator=(const SessionContext&) = delete;
     [[nodiscard]] GameMode Mode() const noexcept { return mode_; }
     [[nodiscard]] std::uint64_t Seed() const noexcept { return seed_; }
     template <class T>
@@ -189,9 +195,21 @@ public:
     Engine& operator=(const Engine&) = delete;
     [[nodiscard]] const SceneContext& Scenes() const noexcept { return scenes_; }
     [[nodiscard]] GameHost Host();
+    [[nodiscard]] std::unique_ptr<Game> PrepareReplacement(
+        std::shared_ptr<void> code,
+        const GameplayFactory& factory,
+        Frame& frame,
+        const Scene& scene,
+        std::uint64_t seed,
+        GameMode mode);
 
 private:
+    void Activate(Game& game) noexcept;
+    struct Generation;
     struct Sessions;
+    std::unique_ptr<Game>
+    Prepare(const std::shared_ptr<Generation>& generation, const Scene& scene, std::uint64_t seed, GameMode mode);
+    std::vector<ModuleContext> views_;
     std::shared_ptr<Sessions> sessions_;
     void Shutdown() noexcept;
     ModuleContext View(const Interfaces& needs, std::size_t index) const;
@@ -202,8 +220,7 @@ private:
     SceneContext scenes_;
     std::size_t started_{};
     ModuleContext game_view_;
-    std::unique_ptr<GameModule> gameplay_;
-    bool gameplay_started_{};
+    std::shared_ptr<Generation> gameplay_;
 };
 int RunProject(int argc, char** argv, Composition (*project)(), const std::function<int(Engine&)>& run);
 }  // namespace keke

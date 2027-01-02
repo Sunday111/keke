@@ -11,6 +11,13 @@
 #include "hot_reload.hpp"
 #endif
 
+#ifdef KEKE_SWITCHYARD_RELOAD_TEST
+#include <keke_module/module.hpp>
+namespace keke
+{
+extern "C" GameModule* Make_keke_switchyard_example();
+}
+#endif
 namespace keke::tests
 {
 namespace
@@ -621,13 +628,90 @@ void TestPrefabInspector()
     d.Click("Undo");
     Check(!d.editor.IsDirty() && OverrideFields(scene, "left/lens").size() == 2, "Undo field revert");
 }
+#ifdef KEKE_SWITCHYARD_RELOAD_TEST
+void TestReplacement(const fs::path& path)
+{
+    std::weak_ptr<GameplayCode> last;
+    {
+        constexpr auto target = "keke_switchyard_example";
+        Engine engine({.gameplay = [] { return std::unique_ptr<GameModule>(Make_keke_switchyard_example()); }});
+        const auto scene = LoadScene(path);
+        auto host = engine.Host();
+        std::unique_ptr<Game> game;
+        auto start = [&](GameMode mode)
+        {
+            auto prepared = host.factory(scene, 7, mode);
+            host.activate(*prepared);
+            game = std::move(prepared);
+        };
+        start(GameMode::Preview);
+        start(GameMode::Play);
+        const auto original = game->Inspect().message;
+        for (int i = 0; i < 3; ++i)
+        {
+            auto next = std::make_shared<GameplayCode>(target, target);
+            Frame frame;
+            auto make = [&]
+            {
+                return std::unique_ptr<GameModule>(next->module());
+            };
+            if (i == 0)
+            {
+                bool rejected = false;
+                try
+                {
+                    (void)engine.PrepareReplacement(next, make, frame, {}, 7, GameMode::Play);
+                }
+                catch (const std::runtime_error& error)
+                {
+                    rejected = std::string_view(error.what()).contains("yard");
+                }
+                Check(rejected, "Expected rejection of missing yard");
+                last = next;
+                next.reset();
+                Check(last.expired(), "Rejected code still owned");
+                game->Tick({});
+                Check(game->Inspect().message == original, "Rejected replacement changed the active game");
+                continue;
+            }
+            auto candidate = engine.PrepareReplacement(next, make, frame, scene, 7, GameMode::Play);
+            Check(
+                candidate->Inspect().message != original,
+                "Edit the Switchyard status message after building the test host");
+            host.activate(*candidate);
+            game = std::move(candidate);
+            Check(last.expired(), "Retired code still owned");
+            last = next;
+            next.reset();
+            Check(!last.expired(), "Active code unloaded");
+            game->Tick({});
+            Check(game->Inspect().message != original, "Old gameplay shadowed replacement");
+            start(GameMode::Preview);
+            start(GameMode::Play);
+            Check(game->Inspect().message != original, "Restart used the original module");
+        }
+    }
+    Check(last.expired(), "Code retained after shutdown");
+}
+#endif
 }  // namespace
 }  // namespace keke::tests
 
-int main()
+int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
 {
     try
     {
+#ifdef KEKE_SWITCHYARD_RELOAD_TEST
+        if (argc == 3 && std::string_view(argv[1]) == "--reload")
+        {
+            keke::tests::TestReplacement(argv[2]);
+            return 0;
+        }
+#endif
+        if (argc != 1)
+        {
+            throw std::invalid_argument("Unexpected arguments. --reload requires a hot reload build with Switchyard");
+        }
         keke::tests::Test();
         keke::tests::TestPrefabInspector();
         keke::tests::TestConflictReview();

@@ -241,5 +241,6 @@ struct GameHost
 {
     GameFactory factory;
     SceneContext context{};
+    std::function<void(Game&)> activate{};
 };
 }  // namespace keke

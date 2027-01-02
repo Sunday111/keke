@@ -147,6 +147,7 @@ void Application::ResetGame(const Scene& scene, std::unique_ptr<Game> game)
     Frame extras;
     VisualOwners owners;
     AppendVisuals(extras, scene, asset_root_, &owners, ResolveVisualAssets(scene, asset_root_));
+    if (host_.activate) host_.activate(*game);
     extras_ = std::move(extras);
     owners_ = std::move(owners);
     game_ = std::move(game);
