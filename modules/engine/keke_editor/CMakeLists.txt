@@ -19,9 +19,9 @@ add_library(keke_editor STATIC ${module_source_files})
 set_generic_compiler_options(keke_editor PRIVATE)
 target_link_libraries(keke_editor PUBLIC keke_scene
                                          keke_module
+                                         keke_klvk
                                          kiki)
 target_link_libraries(keke_editor PRIVATE keke_scene_assets
-                                          keke_klvk
                                           keke_app
                                           keke_assets
                                           klvk_rhi)

@@ -122,7 +122,7 @@ std::filesystem::path Application::DefaultScene(std::string_view slug) const
 void Application::Initialize()
 {
     klvk::Application::Initialize();
-    SetClearColor({.028f, .045f, .072f, 1.f});
+    SetClearColor(Renderer::Background);
     SetTargetFramerate(60);
     focus_ = GetEventManager().AddEventListener(
         klvk::events::EventListener<klvk::events::OnFocusLost>::PtrFromFunctions(
@@ -168,11 +168,10 @@ void Application::Advance(V2 origin, V2 extent)
     if (extent.x() <= 0 || extent.y() <= 0) return ResetInput();
     auto& input = ticks_.Pending();
     const auto& ui = GetUi();
-    const V2 local = ui.MousePosition() - origin;
-    const bool inside =
-        !ui.OverlayCapturesMouse() && !ui.IsActive() && kiki::Rect{.position = {}, .size = extent}.Contains(local);
+    const auto point = CanvasPoint({.position = origin, .size = extent}, ui.MousePosition());
+    const bool inside = !ui.OverlayCapturesMouse() && !ui.IsActive() && point.has_value();
     const bool keyboard = !ui.WantsKeyboard();
-    auto cursor = V2{local.x() * 1280 / extent.x(), local.y() * 720 / extent.y()};
+    auto cursor = point.value_or(input.cursor);
     if (cursor_ready_ && inside) input.delta += cursor - input.cursor;
     if (inside) input.cursor = cursor;
     cursor_ready_ = inside;
@@ -218,6 +217,9 @@ void Application::Advance(V2 origin, V2 extent)
 }
 void Application::Extract(const Game& game)
 {
+    frame_.eye = Frame{}.eye;
+    frame_.target = {};
+    frame_.scene_root.clear();
     frame_.sprites.clear();
     frame_.boxes.clear();
     frame_.labels.clear();
@@ -240,48 +242,16 @@ void Application::Extract(const Game& game)
         frame_.sprites.append_range(extras_.sprites);
     }
 }
-void Application::Present(const Frame& frame, V2 origin, V2 extent)
-{
-    if (extent.x() < 1 || extent.y() < 1) return;
-    renderer_->Draw(frame, origin, extent);
-    auto& ui = GetUi();
-    auto style = ui.WithStyle(
-        kiki::Style{}.Set(kiki::style::Panel, {.r = 0, .g = 0, .b = 0, .a = 0}).Set(kiki::style::WindowPadding, 0.f));
-    const V2 scale{extent.x() / 1280, extent.y() / 720};
-    if (ui.BeginWindow(
-            "###game-hud",
-            {.position = origin, .size = extent, .minimum = {1, 1}, .fixed = true, .title = false, .save = false}))
-    {
-        ui.PushFontScale(std::clamp(scale.Min(), .6f, 2.f));
-        auto channel = [](float x)
-        {
-            return static_cast<uint8_t>(std::clamp(x, 0.f, 1.f) * 255.f);
-        };
-        for (auto& label : frame.labels)
-        {
-            auto c = label.color;
-            ui.DrawText(
-                {.position = origin + V2{label.position.x() * scale.x(), label.position.y() * scale.y()},
-                 .size = {extent.x(), ui.LineHeight()}},
-                label.text,
-                {.r = channel(c[0]), .g = channel(c[1]), .b = channel(c[2]), .a = channel(c[3])});
-        }
-        ui.PopFontScale();
-    }
-    ui.EndWindow();
-}
 void Application::Tick()
 {
-    Update(GetWindow().GetSize2f());
+    Update(GetUi().Size());
 }
 void Application::Update(V2 framebuffer)
 {
-    const V2 canvas{1280, 720};
-    const auto extent = canvas * (framebuffer / canvas).Min();
-    const auto origin = (framebuffer - extent) * .5f;
-    Advance(origin, extent);
+    const auto canvas = FitCanvas(framebuffer);
+    Advance(canvas.position, canvas.size);
     Extract(*game_);
-    Present(frame_, origin, extent);
+    renderer_->Display(frame_, canvas);
 }
 int RunPlayer(int argc, char** argv, std::string_view slug, GameHost host)
 {

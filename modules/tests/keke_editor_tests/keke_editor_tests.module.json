@@ -3,6 +3,7 @@
     "Dependencies": {
         "Public": [],
         "Private": [
+            "keke_app",
             "keke_editor"
         ]
     }

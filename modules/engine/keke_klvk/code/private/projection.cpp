@@ -39,9 +39,32 @@ bool Intersect(const Box& box, V3 eye, V3 ray, float minimum, float& maximum)
 }
 }  // namespace
 
-Projection::Projection(const Frame& frame, V2 origin, V2 extent) : origin_(origin), extent_(extent), eye_(frame.eye)
+kiki::Rect FitCanvas(V2 size)
 {
-    const V3 delta = frame.target - frame.eye;
+    if (size.Min() <= 0) return {};
+    const V2 extent{std::min(size.x(), size.y() * 16.f / 9.f), std::min(size.y(), size.x() * 9.f / 16.f)};
+    return {.position = (size - extent) * .5f, .size = extent};
+}
+kiki::Rect MapCanvas(V2 target, kiki::Rect image)
+{
+    if (target.Min() <= 0 || image.size.Min() <= 0) return {};
+    const auto fit = FitCanvas(target);
+    const auto inset = fit.position * image.size / target;
+    return {.position = image.position + inset, .size = image.size - inset * 2.f};
+}
+std::optional<V2> CanvasPoint(kiki::Rect canvas, V2 point)
+{
+    if (!canvas.Contains(point)) return {};
+    return (point - canvas.position) * V2{1280, 720} / canvas.size;
+}
+
+Projection::Projection(const Frame& frame, V2 origin, V2 extent, const ViewTransform& view)
+    : origin_(origin),
+      extent_(extent),
+      view_(view),
+      eye_(view.eye.value_or(frame.eye))
+{
+    const V3 delta = (view.eye ? view.target : frame.target) - eye_;
     forward_ = delta.SquaredLength() > 1.e-12f ? delta.Normalized() : V3{0, 1, 0};
     const V3 horizontal = forward_.Cross(V3{0, 0, 1});
     right_ = horizontal.SquaredLength() > 1.e-12f ? horizontal.Normalized() : V3{1, 0, 0};
@@ -70,7 +93,12 @@ std::optional<V2> Projection::Project(V3 point) const
 
 V2 Projection::ProjectSprite(V2 point) const
 {
-    return origin_ + point / V2{1280.f, 720.f} * extent_;
+    return origin_ + view_.Project(point) / V2{1280.f, 720.f} * extent_;
+}
+
+V2 Projection::UnprojectSprite(V2 pixel) const
+{
+    return ((pixel - origin_) * V2{1280.f, 720.f} / extent_ - view_.offset) / view_.zoom;
 }
 
 V3 Projection::Ray(V2 pixel) const

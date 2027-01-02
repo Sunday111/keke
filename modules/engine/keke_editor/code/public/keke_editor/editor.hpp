@@ -2,7 +2,7 @@
 
 #include <cstdint>
 #include <functional>
-#include <keke_game/game.hpp>
+#include <keke_klvk/projection.hpp>
 #include <string_view>
 
 namespace kiki
@@ -33,8 +33,7 @@ public:
     Editor& operator=(const Editor&) = delete;
 
     void AppendDraftVisuals(Frame& frame) const;
-    void PrepareView(Frame& frame);
-    [[nodiscard]] bool CameraChanged() const;
+    [[nodiscard]] ViewTransform Camera(const Frame&) const;
     [[nodiscard]] const Scene& Draft() const { return draft_; }
     std::uint64_t dropped_ticks{};
     bool external_player = false;

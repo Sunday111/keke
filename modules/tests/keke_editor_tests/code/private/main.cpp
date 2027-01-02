@@ -1,6 +1,7 @@
 #include <chrono>
 #include <fstream>
 #include <iostream>
+#include <keke_app/application.hpp>
 #include <keke_editor/editor.hpp>
 #include <keke_scene/scene.hpp>
 #include <keke_scene/schema.hpp>
@@ -174,8 +175,44 @@ struct LampSettings
     bool lit = true;
 };
 
+void MoveCamera(Driver& d)
+{
+    d.frame.boxes.push_back({.center = {}, .size = {1, 1, 1}, .color = {1, 1, 1, 1}});
+    d.Draw();
+    const auto start = d.editor.origin + d.editor.extent * .5f;
+    auto drag = [&](kiki::ButtonId button)
+    {
+        d.ui.Move(start);
+        d.Draw();
+        d.ui.Mouse(button, true);
+        d.Draw();
+        d.ui.Move(start + V2{8, 0});
+        d.Draw();
+        const auto first = d.editor.Camera(d.frame);
+        d.ui.Move(start + V2{16, 0});
+        d.Draw();
+        const auto second = d.editor.Camera(d.frame);
+        d.ui.Mouse(button, false);
+        d.Draw();
+        Check((*first.eye - *second.eye).Length() > .001f, "Camera did not accumulate motion");
+        Check(d.frame.eye == Frame{}.eye && d.frame.target == V3{}, "Camera modified game frame");
+    };
+    drag(kiki::ButtonId::Right);
+    drag(kiki::ButtonId::Middle);
+}
+
+void TestCamera()
+{
+    Driver d;
+    MoveCamera(d);
+    d.ui.Keyboard(kiki::Key::Home, true);
+    d.Draw();
+    Check(d.editor.Camera(d.frame).eye == d.frame.eye, "Failed to restore game camera");
+}
+
 void Test()
 {
+    TestCamera();
 #ifdef KEKE_HOT_RELOAD
     Restart restart{.scene = "/tmp/other scene", .manifest = "/tmp/game.keke.json", .selection = "--yard", .seed = 42};
     Check(
@@ -435,28 +472,53 @@ void TestNestedAssetScope()
     Driver d(fixture.file);
     d.size = {1800, 1000};
     const auto previous = d.editor.AssetVersion();
+    MoveCamera(d);
     d.Click("sub/scene.json");
     d.Click("Open scene");
     Check(
         d.editor.ScenePath() == directory / "scene.json" && d.editor.AssetVersion() > previous,
         "Stale scene kept settings from the previous directory");
     d.Draw();
+    Check(d.editor.Camera(d.frame).eye == d.frame.eye, "Scene retained preview camera");
     (void)d.At("Stale preview");
 
     Driver nested(directory / ".." / "." / "sub" / "scene.json");
     nested.size = d.size;
     nested.Draw();
     (void)nested.At("gallery.json");
-    nested.Click("sub/inside.ppm");
-    nested.Click("Import");
-    nested.Click("Assign to selected");
-    Frame preview;
-    nested.editor.AppendDraftVisuals(preview);
+    d.Click("sub/inside.ppm");
+    d.Click("Import");
+    d.Click("Assign to selected");
+    struct PreviewHost final : Application
+    {
+        PreviewHost() : Application(GameHost{}) {}
+        using Application::Extract;
+        using Application::frame_;
+    } host;
+    struct EmptyGame final : Game
+    {
+        void Tick(const Input&) override {}
+        void Draw(Frame&) const override {}
+        [[nodiscard]] Status Inspect() const override { return {}; }
+    } game;
+    auto& preview = host.frame_;
+    preview = std::move(d.frame);
+    preview.eye = {10, 10, 10};
+    preview.target = {1, 2, 3};
+    preview.scene_root = fixture.root;
+    preview.sprites.emplace_back();
+    preview.labels.emplace_back();
+    host.Extract(game);
+    Check(
+        preview.eye == Frame{}.eye && preview.target == V3{} && preview.scene_root.empty() && preview.boxes.empty() &&
+            preview.sprites.empty() && preview.labels.empty(),
+        "Stale preview on scene change");
+    d.editor.AppendDraftVisuals(preview);
     Check(
         preview.scene_root == directory && preview.sprites.size() == 1 &&
             preview.sprites.front().texture == "inside.ppm",
         "Nested assets must resolve relative to the current scene");
-    Check(nested.editor.Draft().objects.front().visual->asset_id.has_value(), "Nested assignment lost the import ID");
+    Check(d.editor.Draft().objects.front().visual->asset_id.has_value(), "Nested assignment lost the import ID");
 }
 
 void TestRepairMissingVisual()

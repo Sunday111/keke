@@ -141,7 +141,6 @@ private:
             else
             {
                 editor_->AppendDraftVisuals(test);
-                editor_->PrepareView(test);
                 host_.activate(*candidate);
                 preview_ = std::move(candidate);
                 preview_version_ = editor_->Version();
@@ -272,21 +271,16 @@ private:
             preview_.reset();
             return;
         }
-        const bool changed = preview_version_ != editor_->Version();
-        if (!changed && (!preview_ || !editor_->CameraChanged())) return;
+        if (preview_version_ == editor_->Version()) return;
         try
         {
-            if (changed)
-            {
-                preview_version_ = editor_->Version();
-                preview_.reset();
-                Validate(editor_->Draft());
-                preview_ = InstantiateGame(host_.factory, editor_->Draft(), seed_, GameMode::Preview);
-            }
+            preview_version_ = editor_->Version();
+            preview_.reset();
+            Validate(editor_->Draft());
+            preview_ = InstantiateGame(host_.factory, editor_->Draft(), seed_, GameMode::Preview);
             Extract(*preview_);
             editor_->AppendDraftVisuals(frame_);
-            editor_->PrepareView(frame_);
-            if (changed) host_.activate(*preview_);
+            host_.activate(*preview_);
             error_.clear();
         }
         catch (const std::exception& ex)
@@ -443,7 +437,13 @@ private:
             {
                 Preview();
             }
-            if (game_ || preview_) Present(frame_, editor.origin, editor.extent);
+            if (game_ || preview_)
+            {
+                renderer_->Display(
+                    frame_,
+                    {.position = editor.origin, .size = editor.extent},
+                    game_ ? ViewTransform{} : editor.Camera(frame_));
+            }
         }
         catch (const std::exception& e)
         {

@@ -28,7 +28,7 @@ protected:
     void ResetGame(const Scene& scene, std::unique_ptr<Game> game);
     void ResetInput();
     [[nodiscard]] std::uint64_t DroppedTicks() const { return ticks_.DroppedTicks(); }
-    void Present(const Frame&, V2 origin, V2 extent);
+    std::unique_ptr<Renderer> renderer_;
     void Advance(V2 origin, V2 extent);
     GameHost host_;
     std::unique_ptr<Game> game_;
@@ -42,7 +42,6 @@ protected:
 
 private:
     std::filesystem::path scene_;
-    std::unique_ptr<Renderer> renderer_;
     FixedInput ticks_;
     klvk::events::EventSubscription focus_;
     bool cursor_ready_ = false;
