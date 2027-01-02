@@ -18,7 +18,7 @@
 
 #include "editor_assets.hpp"
 #include "prefab_review.hpp"
-#include "scene_camera.hpp"
+#include "viewport.hpp"
 
 namespace keke
 {
@@ -50,6 +50,7 @@ struct Gesture
 {
     std::string id;
     V2 start;
+    kiki::Rect canvas;
     V3 local;
     V3 world;
     Basis parent_inverse;
@@ -67,7 +68,8 @@ bool Button(Ui& ui, std::string_view title, bool enabled = true)
 
 struct Editor::State
 {
-    SceneCamera camera;
+    Viewport viewport;
+    kiki::Context gizmos;
     Scene& scene;
     SceneContext context;
     std::mt19937_64 random_{std::random_device{}()};
@@ -131,6 +133,7 @@ struct Editor::State
         auto loaded = Read(file);
         scene = std::move(loaded.scene);
         review = std::move(loaded.review);
+        workspace.Register(std::string(Viewport::Name), kiki::Dock::Center);
         workspace.Register("Hierarchy", kiki::Dock::Left);
         workspace.Register("Inspector", kiki::Dock::Right);
         workspace.Register("Content", kiki::Dock::Bottom);
@@ -300,7 +303,7 @@ struct Editor::State
                 auto loaded = Read(next_file);
                 if (next_file != file)
                 {
-                    camera = {};
+                    viewport.camera = {};
                     collapsed.clear();
                     selection.clear();
                 }
@@ -944,7 +947,11 @@ struct Editor::State
         const Frame* frame,
         std::uint64_t skipped_ticks)
     {
-        if (name == "Hierarchy")
+        if (name == Viewport::Name)
+        {
+            viewport.Layout(ui, playing);
+        }
+        else if (name == "Hierarchy")
         {
             Hierarchy(ui, playing || review.has_value());
         }
@@ -1026,38 +1033,46 @@ struct Editor::State
     void View(Ui& ui, kiki::Rect view, const Frame& frame)
     {
         if (view.size.x() < 1 || view.size.y() < 1) return;
-        kiki::Style transparent;
-        transparent.Set(kiki::style::WindowPadding, 0.f).Set(kiki::style::Panel, {.r = 0, .g = 0, .b = 0, .a = 0});
-        auto style = ui.WithStyle(transparent);
-        ui.BeginWindow(
-            "##scene_view",
-            {.position = view.position,
-             .size = view.size,
-             .minimum = {},
-             .fixed = true,
-             .title = false,
-             .save = false});
-        auto cursor = ui.MousePosition() - view.position;
-        bool inside = cursor.x() >= 0 && cursor.y() >= 0 && cursor.x() < view.size.x() && cursor.y() < view.size.y();
-        bool released = !ui.MouseDown(kiki::ButtonId::Left);
+        auto& camera = viewport.camera;
+        const auto mouse =
+            ui.MouseClicked(kiki::ButtonId::Left) ? ui.MousePressPosition(kiki::ButtonId::Left) : ui.MousePosition();
+        const bool inside = view.Contains(mouse) && ui.ImageContains(viewport.image, mouse);
+        // Finish an existing drag before a new press can redirect it.
+        const bool finishing = move && ui.MouseClicked(kiki::ButtonId::Left);
+        const bool released = finishing || !ui.MouseDown(kiki::ButtonId::Left);
+        const auto endpoint = ui.MouseReleasePosition(kiki::ButtonId::Left);
+        if (released && !endpoint)
+        {
+            dragging_asset.clear();
+            if (move)
+            {
+                Cancel();
+                return;
+            }
+        }
         const bool sprites = frame.boxes.empty();
-        if (inside && !move && !ui.HasModal() && !ui.WantsText() && !ui.IsActive() && !ui.OverlayCapturesMouse())
+        if (!move && !ui.HasModal() && !ui.WantsText() && !ui.IsActive())
         {
             std::optional<V3> selected;
             if (auto it = indices.find(selection); it != indices.end()) selected = resolved[it->second].frame.position;
-            camera.Update(ui, view, frame, selected);
+            camera.Update(ui, view, viewport.image, frame, selected);
+        }
+        else
+        {
+            camera.CancelDrag();
         }
         Projection projection(frame, view.position, view.size, camera.Pose(frame));
         auto inSpriteSpace = [&](const Object& item)
         {
             return item.visual ? item.visual->kind == VisualKind::Sprite : sprites;
         };
-        auto mouse = ui.MousePosition();
-        if (!dragging_asset.empty() && inside && !ui.HasModal() && !ui.OverlayCapturesMouse())
+        const auto current = released && endpoint ? *endpoint : ui.MousePosition();
+        if (!dragging_asset.empty() && view.Contains(current) && ui.ImageContains(viewport.image, current) &&
+            !ui.HasModal())
         {
             if (released)
             {
-                Try([&] { DropVisual(mouse, projection); });
+                Try([&] { DropVisual(current, projection); });
             }
             else
             {
@@ -1066,8 +1081,8 @@ struct Editor::State
         }
         float nearest = 18.f * ui.Scale();
         nearest *= nearest;
-        const bool picking = inside && ui.MouseClicked(kiki::ButtonId::Left) && !ui.IsActive() && !ui.HasModal() &&
-                             !ui.OverlayCapturesMouse();
+        const bool picking =
+            !finishing && inside && ui.ImagePressed(viewport.image) && !ui.IsActive() && !ui.HasModal();
         std::optional<Row> hit, sprite_hit;
         std::vector<Box> boxes;
         std::vector<Row> box_rows;
@@ -1102,16 +1117,6 @@ struct Editor::State
                 flat ? std::optional{projection.ProjectSprite(SpritePosition(resolved[row.index].frame.position))}
                      : projection.Project(resolved[row.index].frame.position);
             if (!pixel) continue;
-            const bool chosen = item.id == selection;
-            float radius = ui.Scale() * (chosen ? 8.f : 3.f);
-            V2 inset{radius, radius};
-            auto colour = ui.Get(chosen ? kiki::style::Emphasis : kiki::style::Heading);
-            ui.Border({.position = *pixel - inset, .size = 2.f * inset}, colour, 2.f * ui.Scale());
-            if (chosen)
-            {
-                ui.Line(*pixel, *pixel + V2{25, 0}, ui.Get(kiki::style::Invalid), 2.f);
-                ui.Line(*pixel, *pixel - V2{0, 25}, ui.Get(kiki::style::Heading), 2.f);
-            }
             auto distance = (*pixel - mouse).SquaredLength();
             if (!item.visual && distance <= nearest)
             {
@@ -1139,6 +1144,7 @@ struct Editor::State
                     move = Gesture{
                         .id = item.id,
                         .start = mouse,
+                        .canvas = view,
                         .local = item.position,
                         .world = resolved[hit->index].frame.position,
                         .parent_inverse = *inverse,
@@ -1158,7 +1164,15 @@ struct Editor::State
             }
             else
             {
-                auto delta = mouse - move->start;
+                if (move->canvas.position != view.position || move->canvas.size != view.size)
+                {
+                    const auto index = indices.at(move->id);
+                    move->start = current;
+                    move->canvas = view;
+                    move->local = scene.objects[index].position;
+                    move->world = resolved[index].frame.position;
+                }
+                auto delta = current - move->start;
                 if (delta.SquaredLength() > 4 || pending)
                 {
                     V3 displacement{};
@@ -1175,7 +1189,7 @@ struct Editor::State
                             auto ray = projection.Ray(cursor);
                             return ray * ((move->world - projection.Eye()).Dot(normal) / ray.Dot(normal));
                         };
-                        displacement = p(mouse) - p(move->start);
+                        displacement = p(current) - p(move->start);
                     }
                     displacement = move->parent_inverse.Vector(displacement);
                     auto value = move->local + displacement;
@@ -1193,7 +1207,6 @@ struct Editor::State
                 if (released) move.reset();
             }
         }
-        ui.EndWindow();
     }
 
     Action
@@ -1277,7 +1290,10 @@ struct Editor::State
         }
 #endif
         ui.SameLine();
-        if (ui.Button("Reset layout")) workspace.Reset();
+        if (ui.Button("Reset layout"))
+        {
+            workspace.Reset();
+        }
         ui.SameLine();
         if (ui.Button("Close") || (ctrl && ui.KeyPressed(KeyCode::Q)))
         {
@@ -1437,8 +1453,63 @@ void Editor::AppendDraftVisuals(Frame& frame) const
 
 ViewTransform Editor::Camera(const Frame& frame) const
 {
-    return state_->camera.Pose(frame);
+    return state_->viewport.camera.Pose(frame);
 }
+Viewport& Editor::View()
+{
+    return state_->viewport;
+}
+kiki::Rect Editor::Canvas() const
+{
+    return state_->viewport.canvas;
+}
+void Editor::DrawGizmos(Ui& ui, const Frame& frame)
+{
+    auto& state = *state_;
+    auto& viewport = View();
+    if (!viewport.Visible() || viewport.game || state.review) return;
+    const auto size = viewport.Resolution().Cast<float>();
+    const auto canvas = FitCanvas(size);
+    const auto scale = ui.Scale() * size.x() / viewport.image.bounds.size.x();
+    auto& overlay = state.gizmos;
+    overlay.BeginFrame(size, 0);
+    auto style = overlay.WithStyle(
+        kiki::Style{}.Set(kiki::style::WindowPadding, 0.f).Set(kiki::style::Panel, {.r = 0, .g = 0, .b = 0, .a = 0}));
+    overlay.BeginWindow(
+        "##gizmos",
+        {.position = canvas.position,
+         .size = canvas.size,
+         .minimum = {},
+         .fixed = true,
+         .title = false,
+         .save = false});
+    Projection projection(frame, canvas.position, canvas.size, Camera(frame));
+    for (auto row : state.rows)
+    {
+        const auto& object = state.resolved[row.index];
+        if (!object.active) continue;
+        const auto& item = draft_.objects[row.index];
+        const bool flat = item.visual ? item.visual->kind == VisualKind::Sprite : frame.boxes.empty();
+        const auto pixel = flat ? std::optional{projection.ProjectSprite(SpritePosition(object.frame.position))}
+                                : projection.Project(object.frame.position);
+        if (!pixel) continue;
+        const bool chosen = item.id == state.selection;
+        const float radius = scale * (chosen ? 8.f : 3.f);
+        V2 inset{radius, radius};
+        overlay.Border(
+            {.position = *pixel - inset, .size = 2.f * inset},
+            ui.Get(chosen ? kiki::style::Emphasis : kiki::style::Heading),
+            2.f * scale);
+        if (chosen)
+        {
+            overlay.Line(*pixel, *pixel + V2{25, 0} * scale, ui.Get(kiki::style::Invalid), 2.f * scale);
+            overlay.Line(*pixel, *pixel - V2{0, 25} * scale, ui.Get(kiki::style::Heading), 2.f * scale);
+        }
+    }
+    overlay.EndWindow();
+    viewport.Overlay(overlay.EndFrame());
+}
+
 Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Status& status, const Frame* frame)
 {
     auto& state = *state_;
@@ -1461,12 +1532,26 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
     auto local = ui.WithStyle(style);
     float toolbar =
         ui.LineHeight() * (framebuffer.x() < 800 * ui.Scale() ? 3.f : 2.f) + 2 * ui.Pixels(kiki::style::WindowPadding);
+    const auto before = Version();
+    const auto assets_before = AssetVersion();
+    if (ui.MouseClicked(kiki::ButtonId::Left)) state.dragging_asset.clear();
     auto action = state.Toolbar(ui, toolbar, playing, paused, IsDirty(), status, *this);
     kiki::Rect body{.position = {0, toolbar}, .size = {framebuffer.x(), std::max(1.f, framebuffer.y() - toolbar)}};
-    auto view = state.workspace.Draw(
+    state.viewport.image = {};
+    state.viewport.canvas = {};
+    state.workspace.Draw(
         ui,
         body,
-        [&](std::string_view panel) { state.DrawPanel(ui, panel, playing, status, frame, dropped_ticks); });
+        [&](std::string_view panel)
+        {
+            state.DrawPanel(
+                ui,
+                panel,
+                panel == Viewport::Name ? (playing && action != Action::Stop) || action == Action::Play : playing,
+                status,
+                frame,
+                dropped_ticks);
+        });
     if (state.workspace.TakeLayoutChange())
     {
         std::error_code ec;
@@ -1476,10 +1561,12 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
             state.Notify("Could not save workspace layout", true);
         }
     }
-    view = MapCanvas(view.size, view);
-    origin = view.position;
-    extent = view.size;
+    const auto view = Canvas();
     if (playing || ui.KeyPressed(KeyCode::Escape)) state.dragging_asset.clear();
+    if (playing || !frame || state.viewport.game || !state.viewport.Visible() || state.review || action == Action::Play)
+    {
+        state.viewport.camera.CancelDrag();
+    }
     if (state.review)
     {
         state.dragging_asset.clear();
@@ -1487,7 +1574,9 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
             [&]
             {
                 const auto previous = state.review->Answered();
-                auto resolved = state.review->Draw(ui, view, state.file, state.saved, state.context);
+                auto review_area =
+                    kiki::Rect{.position = body.position + body.size * V2{.2f, 0}, .size = body.size * V2{.6f, .75f}};
+                auto resolved = state.review->Draw(ui, review_area, state.file, state.saved, state.context);
                 if (!resolved)
                 {
                     if (state.review->Answered() != previous) state.redo.clear();
@@ -1501,7 +1590,9 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
                 state.Notify("Prefab conflicts resolved. Save to update the scene.");
             });
     }
-    else if (!playing && frame)
+    else if (
+        !playing && frame && !state.viewport.game && state.viewport.Visible() && before == Version() &&
+        assets_before == AssetVersion() && action != Action::Play)
     {
         state.View(ui, view, *frame);
     }

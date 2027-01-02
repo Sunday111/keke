@@ -129,7 +129,7 @@ void Application::Initialize()
             [this](const auto&)
             {
                 ticks_.LoseFocus();
-                cursor_ready_ = false;
+                last_cursor_.reset();
             }));
     renderer_ = std::make_unique<Renderer>(*this);
     Open(scene_);
@@ -144,7 +144,7 @@ void Application::Open(const std::filesystem::path& path)
 void Application::ResetInput()
 {
     ticks_.Suspend();
-    cursor_ready_ = false;
+    last_cursor_.reset();
 }
 void Application::Start(const Scene& scene, const GameFactory& factory)
 {
@@ -160,21 +160,69 @@ void Application::ResetGame(const Scene& scene, std::unique_ptr<Game> game)
     extras_ = std::move(extras);
     owners_ = std::move(owners);
     game_ = std::move(game);
+    tick_ = 0;
+    need_frame_ = true;
     ticks_ = {};
-    cursor_ready_ = false;
+    last_cursor_.reset();
 }
-void Application::Advance(V2 origin, V2 extent)
+const Input& Application::SampleInput(kiki::Rect canvas, const kiki::ImageRegion* region)
 {
-    if (extent.x() <= 0 || extent.y() <= 0) return ResetInput();
     auto& input = ticks_.Pending();
     const auto& ui = GetUi();
-    const auto point = CanvasPoint({.position = origin, .size = extent}, ui.MousePosition());
-    const bool inside = !ui.OverlayCapturesMouse() && !ui.IsActive() && point.has_value();
-    const bool keyboard = !ui.WantsKeyboard();
-    auto cursor = point.value_or(input.cursor);
-    if (cursor_ready_ && inside) input.delta += cursor - input.cursor;
-    if (inside) input.cursor = cursor;
-    cursor_ready_ = inside;
+    if (mapping_.position != canvas.position || mapping_.size != canvas.size)
+    {
+        last_cursor_.reset();
+        mapping_ = canvas;
+    }
+    const auto button = kiki::ButtonId::Left;
+    const bool clicked = ui.MouseClicked(button);
+    const auto pointer = clicked ? ui.MousePressPosition(button) : ui.MousePosition();
+    const auto point = CanvasPoint(canvas, pointer);
+    const bool inside = point && !ui.IsActive() &&
+                        (region ? (clicked ? ui.ImagePressed(*region) : ui.ImageContains(*region, pointer))
+                                : !ui.OverlayCapturesMouse());
+    const bool keyboard = canvas.size.Min() > 0 && !ui.WantsKeyboard();
+    const auto release = ui.MouseReleasePosition(button);
+    auto track = [&](V2 position)
+    {
+        const auto cursor = (position - canvas.position) * V2{1280, 720} / canvas.size;
+        if (last_cursor_) input.delta += cursor - *last_cursor_;
+        // A click may span several presentation frames before the first fixed tick.
+        if (!input.Pressed(Key::Mouse)) input.cursor = cursor;
+        last_cursor_ = cursor;
+    };
+    if (canvas.size.Min() <= 0)
+    {
+        input.Set(Key::Mouse, false);
+        last_cursor_.reset();
+    }
+    if (clicked && input.Down(Key::Mouse))
+    {
+        if (release && ui.MouseDown(button)) track(*release);
+        input.Set(Key::Mouse, false);
+        last_cursor_.reset();
+    }
+    if (clicked && inside)
+    {
+        if (!input.Released(Key::Mouse)) input.delta = {};
+        input.Set(Key::Mouse, true);
+        input.cursor = *point;
+        last_cursor_ = *point;
+    }
+    if (input.Down(Key::Mouse) && !ui.MouseDown(button))
+    {
+        if (release) track(*release);
+        input.Set(Key::Mouse, false);
+        last_cursor_.reset();
+    }
+    else if (input.Down(Key::Mouse) || (inside && !input.Released(Key::Mouse)))
+    {
+        track(ui.MousePosition());
+    }
+    else
+    {
+        last_cursor_.reset();
+    }
     using K = kiki::Key;
     constexpr std::array keys{
         K::W,
@@ -210,10 +258,23 @@ void Application::Advance(V2 origin, V2 extent)
     {
         route(static_cast<Key>(i), keyboard && ui.KeyPressed(keys[i]), keyboard && ui.KeyDown(keys[i]));
     }
-    route(Key::Mouse, inside && ui.MouseClicked(kiki::ButtonId::Left), inside && ui.MouseDown(kiki::ButtonId::Left));
+    return input;
+}
+void Application::Step(const Input& input)
+{
+    game_->Tick(input);
+    ++tick_;
+    need_frame_ = true;
+}
+void Application::Advance()
+{
     ticks_.Advance(
         std::chrono::nanoseconds{GetLastFrameDurationNanoseconds()},
-        [this](const Input& sample) { game_->Tick(sample); });
+        [this](const Input& sample)
+        {
+            Step(sample);
+            if (last_cursor_) ticks_.Pending().cursor = *last_cursor_;
+        });
 }
 void Application::Extract(const Game& game)
 {
@@ -244,12 +305,10 @@ void Application::Extract(const Game& game)
 }
 void Application::Tick()
 {
-    Update(GetUi().Size());
-}
-void Application::Update(V2 framebuffer)
-{
+    const auto framebuffer = GetUi().Size();
     const auto canvas = FitCanvas(framebuffer);
-    Advance(canvas.position, canvas.size);
+    SampleInput(canvas);
+    Advance();
     Extract(*game_);
     renderer_->Display(frame_, canvas);
 }

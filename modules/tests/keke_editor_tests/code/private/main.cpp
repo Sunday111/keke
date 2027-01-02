@@ -179,7 +179,7 @@ void MoveCamera(Driver& d)
 {
     d.frame.boxes.push_back({.center = {}, .size = {1, 1, 1}, .color = {1, 1, 1, 1}});
     d.Draw();
-    const auto start = d.editor.origin + d.editor.extent * .5f;
+    const auto start = d.editor.Canvas().position + d.editor.Canvas().size * .5f;
     auto drag = [&](kiki::ButtonId button)
     {
         d.ui.Move(start);
@@ -192,6 +192,25 @@ void MoveCamera(Driver& d)
         d.ui.Move(start + V2{16, 0});
         d.Draw();
         const auto second = d.editor.Camera(d.frame);
+        d.ui.Move(start + V2{24, 0});
+        d.ui.Mouse(button, false);
+        d.Draw();
+        const auto released = d.editor.Camera(d.frame);
+        Check((*released.eye - *second.eye).Length() > .001f, "Camera dropped release motion");
+        d.ui.Mouse(button, true);
+        d.ui.Move(start + V2{32, 0});
+        d.ui.Mouse(button, false);
+        d.Draw();
+        Check((*released.eye - *d.editor.Camera(d.frame).eye).Length() > .001f, "Camera lost single-frame gesture");
+        const auto before = d.editor.Camera(d.frame);
+        d.ui.Mouse(button, true);
+        d.Draw();
+        d.ui.Move(start + V2{48, 0});
+        d.ui.Mouse(button, false);
+        d.ui.Move({1, 1});
+        d.ui.Mouse(button, true);
+        d.Draw();
+        Check((*before.eye - *d.editor.Camera(d.frame).eye).Length() > .001f, "Outside press lost camera release");
         d.ui.Mouse(button, false);
         d.Draw();
         Check((*first.eye - *second.eye).Length() > .001f, "Camera did not accumulate motion");
@@ -205,14 +224,151 @@ void TestCamera()
 {
     Driver d;
     MoveCamera(d);
+    const auto moved = d.editor.Camera(d.frame);
+    d.ui.Move(d.editor.Canvas().position + d.editor.Canvas().size * .5f);
+    d.ui.Mouse(kiki::ButtonId::Middle, true);
+    d.Draw();
+    d.size += V2{300, 150};
+    d.ui.Move(d.ui.MousePosition() + V2{80, 20});
+    d.Draw();
+    Check(d.editor.Camera(d.frame).eye == moved.eye, "Resize jumped the camera");
+    d.ui.Mouse(kiki::ButtonId::Middle, false);
+    d.Draw();
+    Check(d.Click("Play") == Action::Play, "Play from moved scene");
+    d.Draw(true);
+    d.Click("Reset layout", true);
+    Check(d.Click("Stop", true) == Action::Stop, "Stop from Game");
+    d.Draw();
+    Check(d.editor.Camera(d.frame).eye == moved.eye, "Play lost Scene camera");
+    d.ui.Move(d.editor.Canvas().position + d.editor.Canvas().size * .5f);
     d.ui.Keyboard(kiki::Key::Home, true);
     d.Draw();
     Check(d.editor.Camera(d.frame).eye == d.frame.eye, "Failed to restore game camera");
 }
 
+void TestPointer()
+{
+    struct Host final : Application
+    {
+        Host() : Application(GameHost{}) {}
+        using Application::ResetInput;
+        using Application::SampleInput;
+    } host;
+    auto& ui = host.GetUi();
+    kiki::Rect canvas{.position = {0, 40}, .size = {1280, 720}};
+    auto sample = [&]
+    {
+        ui.BeginFrame({1280, 800}, 1.f / 120);
+        const auto input = host.SampleInput(canvas);
+        ui.EndFrame();
+        return input;
+    };
+    ui.Move({20, 100});
+    sample();
+    ui.Move({40, 100});
+    ui.Mouse(kiki::ButtonId::Left, true);
+    Check(sample().delta == V2{}, "Hover leaked into drag");
+    ui.Move({50, 20});
+    auto drag = sample();
+    Check(
+        drag.Pressed(Key::Mouse) && drag.Down(Key::Mouse) && drag.cursor == V2{40, 60} && drag.delta == V2{10, -80},
+        "Lost pending click or captured motion");
+    canvas.position.x() += 8;
+    Check(sample().delta == drag.delta, "Mapping change erased or extended a pending drag");
+    ui.Mouse(kiki::ButtonId::Left, false);
+    sample();
+    ui.Move({90, 100});
+    auto released = sample();
+    Check(released.Released(Key::Mouse) && released.delta == drag.delta, "Hover extended pending drag");
+    ui.Move({50, 20});
+    ui.Mouse(kiki::ButtonId::Left, true);
+    const auto bar = sample();
+    Check(!bar.Down(Key::Mouse) && bar.delta == drag.delta, "Bar changed previous capture");
+    host.ResetInput();
+    ui.Mouse(kiki::ButtonId::Left, false);
+    ui.Move({40, 100});
+    ui.Mouse(kiki::ButtonId::Left, true);
+    sample();
+    ui.Move({60, 100});
+    ui.Mouse(kiki::ButtonId::Left, false);
+    ui.Move({120, 100});
+    ui.Mouse(kiki::ButtonId::Left, true);
+    Check(sample().delta == V2{20, 0}, "New drag lost previous release");
+    ui.Move({130, 100});
+    ui.Mouse(kiki::ButtonId::Left, false);
+    ui.Move({60, 20});
+    ui.Mouse(kiki::ButtonId::Left, true);
+    const auto overlap = sample();
+    Check(!overlap.Down(Key::Mouse) && overlap.delta == V2{30, 0}, "Bar redirected a pending release");
+}
+
+void TestViewport()
+{
+    Driver d;
+    d.Draw();
+    const auto docked = d.editor.Canvas();
+    d.Drag(d.At("Viewport"), {470, 190});
+    auto floating = d.editor.Canvas();
+    Check(floating.size.x() < docked.size.x() && floating.position.y() > 190, "Viewport did not float");
+    const auto center = floating.position + floating.size * V2{11.f / 16, 3.5f / 9};
+    d.Click("Game");
+    d.Drag(center, center + V2{24, 0});
+    Check(!d.editor.IsDirty(), "Game view edited draft");
+    d.Click("Scene");
+    d.Drag(center, center + V2{24, 0});
+    Check(d.editor.IsDirty(), "Floating scene did not pick");
+    d.Click("Undo");
+    d.ui.Move(center);
+    d.ui.Mouse(kiki::ButtonId::Left, true);
+    d.ui.Move(center + V2{15, 0});
+    d.ui.Mouse(kiki::ButtonId::Left, false);
+    d.Draw();
+    Check(d.editor.IsDirty(), "Lost drag completed in one frame");
+    d.Click("Undo");
+    d.ui.Move(center);
+    d.ui.Mouse(kiki::ButtonId::Left, true);
+    d.ui.Mouse(kiki::ButtonId::Left, false);
+    d.ui.Move(center + V2{30, 0});
+    d.Draw();
+    Check(!d.editor.IsDirty(), "Motion after release moved a scene object");
+    d.ui.Move(center);
+    d.ui.Mouse(kiki::ButtonId::Left, true);
+    d.Draw();
+    d.ui.Mouse(kiki::ButtonId::Left, false);
+    d.ui.Move({1, 1});
+    d.ui.Mouse(kiki::ButtonId::Left, true);
+    d.Draw();
+    d.ui.Mouse(kiki::ButtonId::Left, false);
+    d.Draw();
+    Check(!d.editor.IsDirty(), "Next press redirected an object drag");
+    d.Click("720p");
+    d.Click("Fit");
+    d.Click("Reset layout");
+    d.Draw();
+    Check(d.editor.Canvas().size == docked.size && d.editor.Canvas().position == docked.position, "Reset viewport");
+    const auto lamp = docked.position + docked.size * V2{11.f / 16, 3.5f / 9};
+    d.ui.Move(lamp);
+    d.ui.Mouse(kiki::ButtonId::Left, true);
+    d.Draw();
+    d.ui.Move(lamp + V2{50, 0});
+    d.Draw();
+    const auto moved = d.editor.Draft().objects.back().position;
+    Check(moved.x() > 1, "Lamp drag did not start");
+    d.size = {1600, 960};
+    d.Draw();
+    d.ui.Mouse(kiki::ButtonId::Left, false);
+    d.Draw();
+    Check(d.editor.Draft().objects.back().position == moved, "Resize changed an active Scene drag");
+    d.Click("Undo");
+    Check(!d.editor.IsDirty(), "Resize split a drag into two edits");
+    Check(d.editor.Canvas().size.x() > docked.size.x(), "Fit did not resize");
+}
+
 void Test()
 {
     TestCamera();
+    TestPointer();
+    TestViewport();
 #ifdef KEKE_HOT_RELOAD
     Restart restart{.scene = "/tmp/other scene", .manifest = "/tmp/game.keke.json", .selection = "--yard", .seed = 42};
     Check(
@@ -240,8 +396,8 @@ void Test()
     auto version = editor.Version();
     d.Draw();
     Check(!editor.IsDirty() && editor.Version() == version, "Idle updates changed scene");
-    Check(std::abs(editor.extent.x() / editor.extent.y() - 16.f / 9) < .0001f, "Sprite viewport aspect");
-    d.Drag(d.At("lamp.ppm"), editor.origin + editor.extent * .5f);
+    Check(std::abs(editor.Canvas().size.x() / editor.Canvas().size.y() - 16.f / 9) < .0001f, "Sprite viewport aspect");
+    d.Drag(d.At("lamp.ppm"), editor.Canvas().position + editor.Canvas().size * .5f);
     auto& placed = editor.Draft().objects.back();
     Check(
         placed.visual && placed.visual->asset == "lamp.ppm" && placed.position.SquaredLength() < .0001f,
@@ -328,7 +484,7 @@ void Test()
         "Keep world on reparent");
     d.Click("Undo");
     Check(!editor.IsDirty() && editor.Draft().objects.at(1).parent == "room", "Undo parent");
-    V2 lamp = editor.origin + editor.extent * V2{11.f / 16, 3.5f / 9};
+    V2 lamp = editor.Canvas().position + editor.Canvas().size * V2{11.f / 16, 3.5f / 9};
     d.Drag(lamp, lamp + V2{50, 0}, true);
     Check(!editor.IsDirty(), "Escape must cancel viewport drag");
     d.Drag(lamp, lamp + V2{50, 0});
@@ -358,9 +514,9 @@ void Test()
     Check(d.ui.HasModal(), "Switching scene must prompt for unsaved changes");
     d.Click("Discard");
     Check(!editor.IsDirty() && editor.Draft().name == "Gallery", "Open alternate scene");
-    auto width = editor.extent.x();
+    auto width = editor.Canvas().size.x();
     d.Drag(d.At("Inspector"), d.At("Hierarchy"));
-    Check(editor.extent.x() > width, "Dock layout did not collapse empty region");
+    Check(editor.Canvas().size.x() > width, "Dock layout did not collapse empty region");
 }
 
 void TestImportedVisual()

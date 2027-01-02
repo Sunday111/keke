@@ -93,6 +93,130 @@ def capture(executable, scene, directory, editor, cycles, graphics):
             raise AssertionError(f"Unexpected Play, Pause, Step or Stop transition in {executable.name}")
 
 
+def viewport_run(binary, scene, directory, graphics, name, frames, events=(), size=(1280, 720), fixed=None):
+    targets = {f: directory / f"{name}-{f}.ppm" for f in frames}
+    application = dict(viewport_captures=[dict(frame=f, path=str(p)) for f, p in targets.items()])
+    if fixed:
+        application["viewport_size"] = fixed
+    config = dict(version=2, presentation="offscreen", size=size, input=events, initial_cursor_position=[0, 0],
+                  clock=dict(mode="fixed", step_ns=16666667), application=application,
+                  exit=dict(frame=max(frames)))
+    request = directory / f"{name}.json"
+    request.write_text(json.dumps(config))
+    subprocess.run([binary, "--project", scene, "--klvk", "run", request, *graphics],
+                   cwd=directory, check=True, timeout=60)
+    result = {}
+    for frame, path in targets.items():
+        info = json.loads(Path(str(path) + ".json").read_text())
+        if info["frame"] != frame or info["view"] != "Viewport":
+            raise AssertionError(info)
+        result[frame] = (info, path.read_bytes().split(b"\n", 3)[3])
+    return result
+
+
+def compare_player(expected, actual, api):
+    if actual == expected:
+        return True
+    # OpenGL uses opposite clip origins on the display and texture. A primitive
+    # exactly on a pixel centre can therefore cover the other row of pixels.
+    if api != "opengl" or len(actual) != len(expected):
+        return False
+    changed = [i for i in range(0, len(actual), 3) if actual[i:i+3] != expected[i:i+3]
+               and any(abs(actual[j] - expected[j]) > 1 for j in range(i, i + 3))]
+    if len(changed) > 3200:
+        return False
+    for source, other in ((expected, actual), (actual, expected)):
+        unmatched = 0
+        for i in changed:
+            offsets = [-3840, 3840]
+            if i % 3840:
+                offsets.append(-3)
+            if i % 3840 < 3837:
+                offsets.append(3)
+            if not any(i+d >= 0 and source[i:i+3] == other[i+d:i+d+3] for d in offsets):
+                unmatched += 1
+        if unmatched > 8:
+            return False
+    return True
+
+
+def check_viewport(editor, scene, directory, graphics):
+    events = [dict(frame=f+i, type="key", key=key, action=action)
+              for f, key in [(2, "f5"), (6, "f6"), (8, "f7"), (11, "f8")]
+              for i, action in enumerate(("press", "release"))]
+    targets = viewport_run(editor, scene, directory, graphics, "play", range(1, 13), events, fixed=(1280, 720))
+    ticks = [info["tick"] for info, _ in targets.values()]
+    if ticks != [0, 0, 1, 2, 3, 3, 3, 4, 4, 4, 0, 0]:
+        raise AssertionError(f"Pause or single step advanced incorrectly {ticks}")
+    player = editor.with_name(editor.name.removesuffix("_editor") + "_player")
+    reference = {i: directory / f"player-{i}.ppm" for i in range(1, 5)}
+    config = dict(version=2, presentation="offscreen", size=[1280, 720],
+                  clock=dict(mode="fixed", step_ns=16666667),
+                  captures=[dict(frame=f, path=str(path), include_ui=True) for f, path in reference.items()],
+                  exit=dict(after_last_capture=True))
+    request = directory / "reference.json"
+    request.write_text(json.dumps(config))
+    subprocess.run([player, "--project", scene, "--klvk", "run", request, *graphics],
+                   cwd=directory, check=True, timeout=60)
+    for info, pixels in targets.values():
+        if info["tick"] and not compare_player(reference[info["tick"]].read_bytes().split(b"\n", 3)[3], pixels, info["api"]):
+            raise AssertionError(f"Player and viewport disagree at {info}")
+    if targets[1][1] != targets[11][1]:
+        raise AssertionError("Stop retained gameplay")
+    # Resize the floating Fit target, then return it to the centre strip.
+    scratch = copytree(scene.parent, directory / "layout-fixture", ignore=ignore_patterns(".keke"))
+    drag = []
+    for f, start, end in [(2, [285, 75], [410, 180]), (6, [700, 495], [790, 540]),
+                          (10, [440, 220], [540, 75])]:
+        drag.extend([dict(frame=f, type="mouse_move", position=start),
+                     dict(frame=f, type="mouse_button", button="left", action="press"),
+                     dict(frame=f+1, type="mouse_move", position=end),
+                     dict(frame=f+2, type="mouse_button", button="left", action="release")])
+    layout = viewport_run(editor, scratch / scene.name, directory, graphics, "layout", [1, 5, 9, 13], drag)
+    dock, floating, resized, restored = [data["size"] for data, _ in layout.values()]
+    if not floating[0] < resized[0] < dock[0] or dock != restored:
+        raise AssertionError(f"Viewport docking or resizing failed {dock, floating, resized, restored}")
+    check_scene_view(editor, scratch / scene.name, directory, graphics)
+    invalid = viewport_run(editor, scene, directory, graphics, "oversize", [1], fixed=(2**32+1280, 720))
+    if invalid[1][0]["size"] == [1280, 720] or not any(invalid[1][1]):
+        raise AssertionError("Invalid fixed size wrapped or cleared the image")
+    return targets[3][0]["bounds"]
+
+
+def check_scene_view(editor, scene, directory, graphics):
+    events = []
+
+    def drag(frame, start, end=None, button="left"):
+        events.extend([dict(frame=frame, type="mouse_move", position=start),
+                       dict(frame=frame, type="mouse_button", button=button, action="press"),
+                       dict(frame=frame+1, type="mouse_move", position=end or start),
+                       dict(frame=frame+2, type="mouse_button", button=button, action="release")])
+
+    drag(2, [530, 226], [560, 226])  # Move Clay works
+    drag(5, [180, 15])  # Undo
+    drag(8, [540, 290], [600, 290], "right")
+    for frame, key in [(11, "f5"), (14, "f8"), (16, "home")]:
+        for i, action in enumerate(("press", "release")):
+            events.append(dict(frame=frame+i, type="key", key=key, action=action))
+    drag(19, [1100, 469])  # Delete the selected station
+    drag(23, [470, 354])  # Confirm, making the draft unplayable
+    drag(27, [180, 15])  # Undo
+    drag(31, [285, 75], [410, 180])
+    drag(35, [678, 15])  # Reset layout
+    frames = [1, 4, 7, 10, 12, 14, 16, 25, 29, 34, 38]
+    shots = viewport_run(editor, scene, directory, graphics, "camera", frames, events)
+    pixels = {frame: image for frame, (_, image) in shots.items()}
+    if pixels[1] == pixels[4] or pixels[1] != pixels[7]:
+        raise AssertionError("Scene picking or undo failed")
+    if (pixels[1] == pixels[10] or pixels[10] == pixels[12] or pixels[10] != pixels[14]
+            or pixels[16] != pixels[1]):
+        raise AssertionError("Play or Stop lost the Scene camera")
+    if any(pixels[25]) or pixels[29] != pixels[1]:
+        raise AssertionError("Invalid draft retained a stale image or undo failed to restore it")
+    if shots[34][0]["size"] == shots[1][0]["size"] or pixels[38] != pixels[1]:
+        raise AssertionError("Reset did not restore the docked viewport")
+
+
 def check_diagnostics(executable, scene, directory, graphics):
     events = []
 
@@ -114,9 +238,8 @@ def check_diagnostics(executable, scene, directory, graphics):
     button(4, "release")
     for frame, action in ((6, "press"), (7, "release")):
         events.append(dict(frame=frame, type="key", key="f5", action=action))
-    # Default centre panel at 1280 x 720, with the 16:9 canvas fitted inside it.
-    scale = 709 / 1280
-    lever = round(260 + 652 * scale), round(60 + 498 / 2 + (550 - 360) * scale)
+    left, top, width, height = check_viewport(executable, scene, directory, graphics)
+    lever = round(left + 652 * width / 1280), round(top + 550 * height / 720)
     click(9, *lever)
     move(12, 550, 187)
     button(12, "press")
@@ -126,11 +249,14 @@ def check_diagnostics(executable, scene, directory, graphics):
     click(19, 990, 243)  # Collapse CPU profiler above Inspector
     click(22, *lever)  # Same lever, now exposed
     gameplay = (8, 11, 24)
-    shots = {f: directory / f"diagnostics-{f}.ppm" for f in (*gameplay, 15, 18, 21)}
+    shots = {f: directory / f"diagnostics-{f}.ppm" for f in (*gameplay, 7, 15, 18, 21)}
     config = dict(version=2, presentation="offscreen", size=[1280, 720], initial_cursor_position=[0, 0],
                   clock=dict(mode="fixed", fps=60), show_diagnostic_window=True, input=events,
                   captures=[dict(frame=f, path=str(p), include_ui=f not in gameplay) for f, p in sorted(shots.items())],
                   exit=dict(after_last_capture=True))
+    targets = {f: directory / f"lever-{f}.ppm" for f in gameplay}
+    config["application"] = dict(viewport_size=[1280, 720],
+                                 viewport_captures=[dict(frame=f, path=str(p)) for f, p in targets.items()])
     request = directory / "diagnostics.json"
     request.write_text(json.dumps(config))
     subprocess.run([executable, "--project", scene, "--klvk", "run", request, *graphics],
@@ -145,11 +271,18 @@ def check_diagnostics(executable, scene, directory, graphics):
 
     title = (980, 176, 180, 22)
     contents = (980, 257, 150, 70)
+    if region(7, 560, 176, 180, 22) != region(15, *title):
+        raise AssertionError("The game image obscured the floating Diagnostics title")
+    if region(7, 845, 255, 40, 60) != region(15, 845, 255, 40, 60):
+        raise AssertionError("Diagnostics painted outside its floating window")
     if region(15, *title) != region(18, *title):
         raise AssertionError("Clicking Inspector obscured Diagnostics")
     if region(18, *contents) == region(21, *contents):
         raise AssertionError("CPU profiler no longer responds above Inspector")
-    before, covered, exposed = (region(f, lever[0] - 24, lever[1] - 20, 48, 40) for f in gameplay)
+    if len(set(shots[8].read_bytes()[-1280 * 720 * 3:])) > 3:
+        raise AssertionError("include_ui=false captured the editor UI")
+    shots.update(targets)
+    before, covered, exposed = (region(f, 628, 530, 48, 40) for f in gameplay)
     if before != covered or covered == exposed:
         raise AssertionError("Switchyard should respond only to the exposed lever click")
 

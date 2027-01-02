@@ -100,3 +100,25 @@ yae build keke_render_tests
 ```
 
 Omit `--api` for automatic selection. Add `--capture check.png` to retain the image for inspection. Choose a fresh filename. To exercise Mesa software OpenGL explicitly, run `LIBGL_ALWAYS_SOFTWARE=1 ../build/bin/keke_render_tests --api opengl`.
+
+## Editor target captures
+
+The editor accepts an optional `application` object in the klvk run configuration. For example, this captures the tenth presentation frame at a fixed resolution.
+
+```json
+{
+  "version": 2,
+  "presentation": "offscreen",
+  "size": [1280, 720],
+  "clock": {"mode": "fixed", "step_ns": 16666667},
+  "application": {
+    "viewport_size": [1280, 720],
+    "viewport_captures": [{"frame": 10, "path": "/tmp/view.ppm"}]
+  },
+  "exit": {"frame": 10}
+}
+```
+
+Omit `viewport_size` for Fit. On a visible viewport the editor writes a binary PPM of the game image with its HUD before editor gizmos. The adjacent `.ppm.json` records the view, selected graphics API, presentation frame, simulation tick, Play state, target size and displayed bounds in framebuffer pixels (left, top, width, height). Tick zero is the initial state. Display captures with `include_ui=false` omit the entire widget. Target captures are independent and require their own exit condition.
+
+Run `python3 tools/test_desktop.py --api vulkan` or `--api opengl` to compare the Switchyard player with the Game view at matching ticks. The OpenGL comparison allows small differences in colour rounding and edge coverage between the two framebuffer origins.

@@ -80,6 +80,10 @@ To disable hot reload, run `yae configure -- -DKEKE_HOT_RELOAD=OFF` and rebuild.
 
 ## Editor layout
 
+**Viewport** starts in **Scene**. Select **Game** to see the draft through the game camera. Play temporarily shows Game. Stop returns to your previous choice and Scene camera. **Fit** follows the panel’s available pixels. **720p** and **1080p** set a fixed render size and scale the image proportionally.
+
+Drag the Viewport tab into the middle to float it. Drag the title bar to move the window or its lower-right corner to resize it. Drop its tab on the top strip of the centre to dock it again. A click through a covering panel or a letterbox bar never starts a gameplay drag.
+
 Open **Diagnostics** beside **Profiler** in the bottom dock for klvk CPU recording and Speedscope export. Drag the tab into the centre to float it. Drag its title bar to move it, or drag the tab back to a dock. **Reset layout** restores the default positions. Scripted runs omit the panel unless `show_diagnostic_window` is enabled.
 
 See [example games](examples.md) for controls, editor styles and custom panels.

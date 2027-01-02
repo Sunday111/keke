@@ -13,6 +13,8 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/reload_platform.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rendering_panel.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/scene_camera.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/viewport.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/viewport.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/keke_editor/editor.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/keke_editor/extension.hpp)
 add_library(keke_editor STATIC ${module_source_files})
