@@ -185,6 +185,203 @@ private:
     std::unique_ptr<Renderer> renderer_;
 };
 
+std::array<bool, 3> Sample(const klvk::rhi::Graphics::Capture& image, edt::Vec2<u32> pixel)
+{
+    const auto index = 4u * (pixel.y() * image.size.x() + pixel.x());
+    return std::array{image.rgba.at(index) > 100, image.rgba.at(index + 1) > 100, image.rgba.at(index + 2) > 100};
+}
+
+void CheckCorners(const klvk::rhi::Graphics::Capture& image, u32 bar)
+{
+    if (bar)
+    {
+        for (u32 x = 0; x < image.size.x(); ++x)
+        {
+            for (auto y : {bar - 1, image.size.y() - bar})
+            {
+                Require(Sample(image, {x, y}) == std::array{false, false, false}, "Content leaked into letterbox");
+            }
+        }
+    }
+    for (auto x : {0u, image.size.x() - 1})
+    {
+        for (auto y : {bar, image.size.y() - 1 - bar})
+        {
+            Require(Sample(image, {x, y}) == std::array{x != 0, y != bar, true}, "Canvas corner clipped or misplaced");
+        }
+    }
+}
+
+class ImageTest final : public klvk::Application
+{
+public:
+    std::array<klvk::rhi::Graphics::Capture, 3> images{};
+    bool large_checked{}, corners_checked{};
+
+private:
+    [[nodiscard]] klvk::rhi::Requirements GetGraphicsRequirements() const override { return Renderer::Requirements(); }
+    void Initialize() override
+    {
+        klvk::Application::Initialize();
+        SetClearColor(Renderer::Background);
+        renderer_.emplace(*this);
+        GetUi().SetScale(1.7f);
+        GetUi().SetStyleOverride(kiki::Style{}.Set(kiki::style::FontSize, 48.f).Set(kiki::style::RowGap, 8.f));
+        target_ = device_.CreateTarget({840, 600}, klvk::rhi::Target::RGBA8Depth);
+        large_ = device_.CreateTarget({1920, 1080}, klvk::rhi::Target::RGBA8Depth);
+    }
+    void BeforeSwapchainRender() override
+    {
+        frame_ = {};
+        const auto index = GetFrameId();
+        if (index != 0)
+        {
+            frame_.boxes.push_back({.center = {0, 0, 0}, .size = {3, 3, 3}, .color = {0, 1, 1, 1}});
+            frame_.boxes.push_back({.center = {0, 5, -4}, .size = {3, 3, 3}, .color = {1, 0, 0, 1}});
+        }
+        if (index != 1)
+        {
+            frame_.sprites.push_back(
+                {.center = {100.f + static_cast<float>(index) * 100.f, 100}, .size = {80, 80}, .color = {1, 0, 0, 1}});
+            frame_.sprites.push_back(
+                {.center = {100.f + static_cast<float>(index) * 100.f, 100},
+                 .size = {60, 60},
+                 .color = {0, 1, 0, .5f}});
+        }
+        if (index == 0)
+        {
+            for (float x : {0.f, 1280.f})
+            {
+                for (float y : {0.f, 720.f})
+                {
+                    frame_.sprites.push_back({.center = {x, y}, .size = {32, 32}, .color = {x / 1280, y / 720, 1, 1}});
+                }
+            }
+        }
+        frame_.labels.push_back({.position = {36, 300}, .text = "View " + std::to_string(index)});
+        frame_.labels.push_back({.position = {240, 708}, .text = "MMMMMMMMM"});
+        if (index == 0)
+        {
+            renderer_->DrawTarget(frame_, large_);
+            device_.CaptureTarget(
+                large_,
+                [this](const klvk::rhi::Graphics::Capture& image)
+                {
+                    CheckCorners(image, 0);
+                    corners_checked = true;
+                });
+        }
+        const auto eye = frame_.eye;
+        {
+            renderer_->DrawTarget(frame_, target_);
+            device_.CaptureTarget(
+                target_,
+                [this](klvk::rhi::Graphics::Capture image) { images.at(image.frame - 1) = std::move(image); });
+            if (index == 2)
+            {
+                const ViewTransform view{.eye = V3{12, -3, 0}, .target = {0, 4, 0}, .offset = {80, 0}, .zoom = 2};
+                const Projection projection(frame_, {}, {1920, 1080}, view);
+                const auto point = projection.Project({0, 0, 0}).value();
+                Require(std::abs(point.x() - 960) > 200, "Alternate camera must move box");
+                Require(
+                    projection.ProjectSprite({300, 100}) == V2{1020, 300} &&
+                        projection.UnprojectSprite({1020, 300}) == V2{300, 100},
+                    "Sprite round trip");
+                renderer_->DrawTarget(frame_, large_, view);
+                device_.CaptureTarget(
+                    large_,
+                    [this, point](const klvk::rhi::Graphics::Capture& image)
+                    {
+                        const auto marker = 4u * (300u * 1920u + 1020u);
+                        Require(
+                            image.rgba.at(marker) > 100 && image.rgba.at(marker + 1) > 100,
+                            "Large target sprite transform");
+                        const auto box = 4u * (static_cast<u32>(point.y()) * 1920u + static_cast<u32>(point.x()));
+                        Require(
+                            image.rgba.at(box + 1) > 100 && image.rgba.at(box + 2) > 100,
+                            "Alternate camera missed box");
+                        large_checked = true;
+                    });
+            }
+        }
+        Require(
+            frame_.eye == eye && frame_.target == V3{} && frame_.labels.front().position == V2{36, 300},
+            "Mutated frame");
+    }
+    void Tick() override { renderer_->Display(frame_, FitCanvas({840, 600})); }
+    Frame frame_;
+    klvk::rhi::Graphics device_{*this};
+    klvk::rhi::Texture target_, large_;
+    std::optional<Renderer> renderer_;
+};
+
+void CompareImages(klvk::rhi::Backend backend, const fs::path& dir)
+{
+    for (float h : {730.f, 800.f})
+    {
+        auto wide = FitCanvas({1600, h});
+        Require(CanvasPoint(wide, {800, 0}).has_value() && !CanvasPoint(wide, {800, h}), "Wide canvas edges");
+    }
+    const auto canvas = MapCanvas({640, 480}, {.position = {5, 7}, .size = {320, 240}});
+    Require(
+        CanvasPoint(canvas, {5, 37}) == V2{} && CanvasPoint(canvas, {165, 127}) == V2{640, 360},
+        "Canvas origin or scale");
+    Require(
+        !CanvasPoint(canvas, {5, 36}) && !CanvasPoint(canvas, {325, 127}) && !CanvasPoint(canvas, {5, 217}),
+        "Canvas bars");
+    klvk::RunArguments arguments;
+    arguments.api = backend;
+    auto& run = arguments.config.emplace();
+    run.presentation = klvk::Presentation::Offscreen;
+    run.framebuffer_size = edt::Vec2<u32>{840, 600};
+    run.clock.fixed_step_ns = 16'666'667;
+    run.exit.frame = 3;
+    for (u64 i = 1; i <= 3; ++i)
+    {
+        run.captures.push_back(
+            {.frame = i, .time_ns = {}, .path = dir / (std::to_string(i) + ".png"), .include_ui = true});
+    }
+    ImageTest app;
+    app.RunWithArguments(std::move(arguments));
+    Require(app.large_checked && app.corners_checked, "Large capture missing");
+    CheckCorners(app.images.front(), 64);
+    for (const auto& image : app.images)
+    {
+        Require(image.size == edt::Vec2<u32>{840, 600}, "Target size");
+        const bool box = image.frame > 1;
+        Require(Sample(image, {420, 300}) == std::array{false, box, box}, "Default camera depth");
+        const bool first = image.frame == 1, last = image.frame == 3;
+        Require(
+            Sample(image, {65, 129}) == std::array{first, first, false} &&
+                Sample(image, {196, 129}) == std::array{last, last, false},
+            "Moving marker");
+
+        std::vector<u8> encoded;
+        klvk::Filesystem::ReadFile(dir / (std::to_string(image.frame) + ".png"), encoded);
+        auto screen = klvk::DecodeImage(encoded, klvk::PixelFormat::RGBA8);
+        Require(screen && screen->size == image.size, "Display size");
+        bool hud = false;
+        for (size_t i = 0; i < image.rgba.size(); ++i)
+        {
+            if (i % 4 == 3)
+            {
+                Require(image.rgba[i] == 255, "Target alpha");
+            }
+            else if (image.rgba[i] != screen->pixels[i])
+            {
+                throw std::runtime_error(
+                    "Display and target differ at byte " + std::to_string(i) + " of frame " +
+                    std::to_string(image.frame));
+            }
+            if (i / 4 / 840 >= 260 && i / 4 / 840 < 290 && i / 4 % 840 < 100 && image.rgba[i] > 150 && i % 4 != 3)
+            {
+                hud = true;
+            }
+        }
+        Require(hud, "Missing HUD");
+    }
+}
+
 void ExerciseRenderer(klvk::rhi::Backend backend, const fs::path& output)
 {
     const auto dir = fs::temp_directory_path() / ("keke-render-" + std::to_string(std::random_device{}()));
@@ -206,6 +403,7 @@ void ExerciseRenderer(klvk::rhi::Backend backend, const fs::path& output)
     fs::create_directory(dir / "level");
     fs::copy_file(dir / "panel.obj", dir / "level" / "panel.obj");
     klvk::Filesystem::WriteFile(dir / "level" / "blue.ppm", klvk::AsBytes("P6\n1 1\n255\n\377\377\001"));
+    CompareImages(backend, dir);
     const auto capture = dir / "shot.png";
     klvk::RunArguments args;
     args.api = backend;

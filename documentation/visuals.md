@@ -85,6 +85,10 @@ Use `Object::visual` for static authored decoration. Set `VisualKind`, the impor
 
 For a custom host, return `keke::Renderer::Requirements()` from `GetGraphicsRequirements()` and link `keke_scene_assets`. Include `<keke_scene/visuals.hpp>` and `<keke_scene_assets/resolver.hpp>`. At load time set `auto paths = keke::ResolveVisualAssets(scene, root);` where `root` is the scene directory. Refresh the table whenever scene membership, order, visual references or catalogue entries change. After native drawing call `keke::AppendVisuals(frame, scene, root, nullptr, paths)` once for that frame. Keep a single scene asset root per frame. Native `Box` and `Sprite` submissions default to `AssetRoot::Content` relative to the application's staged content directory. Authored visuals use `AssetRoot::Scene`. The two may safely use different assets with identical filenames.
 
+Treat a completed `Frame` as read-only. For a player window, pass `FitCanvas(framebuffer)` to `Renderer::Display` once per `Tick`. For an embedded game image, create a `klvk::rhi::Target::RGBA8Depth` texture and call `Renderer::DrawTarget` in `BeforeSwapchainRender`. Reuse it until the requested resolution changes. Both paths draw the HUD. The lower-level `Draw` method draws geometry into a supplied rectangle.
+
+Each view may supply its own `ViewTransform`. Display the image proportionally and use the same transform for projection and picking. If stretching an image, project in the original target coordinates and scale the resulting positions along with the image. To map a pointer, pass the complete displayed image rectangle and the target dimensions to `MapCanvas(targetSize, image)`. Check the panel clip separately. `CanvasPoint` returns no position outside the fitted canvas, including the letterbox bars.
+
 ## Offscreen checks
 
 The capture test checks projection, depth, texture orientation, blended instances, asset reload and multiple views in one frame. Build once and run the available backends without a desktop window.

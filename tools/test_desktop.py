@@ -114,14 +114,17 @@ def check_diagnostics(executable, scene, directory, graphics):
     button(4, "release")
     for frame, action in ((6, "press"), (7, "release")):
         events.append(dict(frame=frame, type="key", key="f5", action=action))
-    click(9, 621, 440)
+    # Default centre panel at 1280 x 720, with the 16:9 canvas fitted inside it.
+    scale = 709 / 1280
+    lever = round(260 + 652 * scale), round(60 + 498 / 2 + (550 - 360) * scale)
+    click(9, *lever)
     move(12, 550, 187)
     button(12, "press")
     move(13, 970, 187)
     button(14, "release")
     click(16, 1240, 100)  # Exposed Inspector
     click(19, 990, 243)  # Collapse CPU profiler above Inspector
-    click(22, 621, 440)  # Same lever, now exposed
+    click(22, *lever)  # Same lever, now exposed
     gameplay = (8, 11, 24)
     shots = {f: directory / f"diagnostics-{f}.ppm" for f in (*gameplay, 15, 18, 21)}
     config = dict(version=2, presentation="offscreen", size=[1280, 720], initial_cursor_position=[0, 0],
@@ -146,7 +149,7 @@ def check_diagnostics(executable, scene, directory, graphics):
         raise AssertionError("Clicking Inspector obscured Diagnostics")
     if region(18, *contents) == region(21, *contents):
         raise AssertionError("CPU profiler no longer responds above Inspector")
-    before, covered, exposed = (region(f, 598, 420, 48, 40) for f in gameplay)
+    before, covered, exposed = (region(f, lever[0] - 24, lever[1] - 20, 48, 40) for f in gameplay)
     if before != covered or covered == exposed:
         raise AssertionError("Switchyard should respond only to the exposed lever click")
 

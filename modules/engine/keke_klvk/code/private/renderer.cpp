@@ -5,10 +5,10 @@
 #include <keke_klvk/renderer.hpp>
 #include <klvk/application.hpp>
 #include <klvk/filesystem/filesystem.hpp>
+#include <klvk/kiki/renderer.hpp>
 #include <klvk/mesh/procedural_mesh_generator.hpp>
 #include <klvk/rhi/graphics.hpp>
 #include <klvk/rhi/vertex_stream.hpp>
-#include <klvk/window.hpp>
 #include <limits>
 #include <map>
 #include <stdexcept>
@@ -107,7 +107,7 @@ Geometry MakeSprite(rhi::Graphics& device)
     return Upload(device, vertices, quad.indices);
 }
 
-rhi::Pipeline MakePipeline(rhi::Graphics& device, const Path& shaders, rhi::Depth depth)
+rhi::Pipeline MakePipeline(rhi::Graphics& device, const Path& shaders, rhi::Depth depth, rhi::Target target)
 {
     return device.CreatePipeline({
         .vertex = shaders / "scene.vert.slang",
@@ -131,9 +131,62 @@ rhi::Pipeline MakePipeline(rhi::Graphics& device, const Path& shaders, rhi::Dept
         .constant_bytes = sizeof(MatrixRows),
         .depth = depth,
         .blend = klvk::rhi::Blend::Straight,
+        .target = target,
     });
 }
 
+void Hud(kiki::Context& ui, kiki::Context& defaults, const Frame& frame, kiki::Rect canvas, const ViewTransform& view)
+{
+    const auto& [origin, extent] = canvas;
+    const V2 scale{extent.x() / 1280, extent.y() / 720};
+    const float font_scale = std::clamp(scale.Min(), .6f, 2.f);
+    defaults.PushFontScale(font_scale);
+    const float height = defaults.LineHeight();
+    defaults.PopFontScale();
+    const float pixels = defaults.Get(kiki::style::FontSize) * font_scale;
+    // Match Graphics::SetViewport's pixel-centre scissor without snapping text positions.
+    const auto edge = [](V2 p)
+    {
+        return V2{std::ceil(p.x() - .5f), std::ceil(p.y() - .5f)};
+    };
+    const V2 start = edge(origin);
+    const V2 size = edge(origin + extent) - start;
+    if (size.Min() < 1) return;
+    auto style = ui.WithStyle(
+        kiki::Style{}
+            .Set(kiki::style::Panel, {.r = 0, .g = 0, .b = 0, .a = 0})
+            .Set(kiki::style::WindowPadding, 0.f)
+            .Set(kiki::style::LineHeight, 1.f)
+            .Set(kiki::style::RowGap, 0.f)
+            .Set(kiki::style::FontSize, 1.f / ui.Scale()));
+    if (ui.BeginWindow(
+            "###game-hud",
+            {.position = start,
+             .size = size,
+             .minimum = {1, 1},
+             .fixed = true,
+             .title = false,
+             .save = false,
+             .reset = true}))
+    {
+        ui.PushFontScale(pixels / ui.Pixels(kiki::style::FontSize));
+        auto channel = [](float x)
+        {
+            return static_cast<uint8_t>(std::clamp(x, 0.f, 1.f) * 255.f);
+        };
+        for (auto& label : frame.labels)
+        {
+            const auto point = view.Project(label.position);
+            auto c = label.color;
+            ui.DrawText(
+                {.position = origin + V2{point.x() * scale.x(), point.y() * scale.y()}, .size = {extent.x(), height}},
+                label.text,
+                {.r = channel(c[0]), .g = channel(c[1]), .b = channel(c[2]), .a = channel(c[3])});
+        }
+        ui.PopFontScale();
+    }
+    ui.EndWindow();
+}
 struct Batch
 {
     const Geometry* geometry;
@@ -159,8 +212,17 @@ struct Renderer::Impl
     };
     Resources game;
     std::map<Path, Resources> scenes;
-    rhi::Pipeline solid;
-    rhi::Pipeline overlay;
+    struct Pass
+    {
+        rhi::Pipeline solid, overlay;
+        Pass(rhi::Graphics& gpu, const Path& path, rhi::Target target)
+            : solid(MakePipeline(gpu, path, rhi::Depth::Less, target)),
+              overlay(MakePipeline(gpu, path, rhi::Depth::Always, target))
+        {
+        }
+    };
+    std::optional<Pass> display, offscreen;
+    kiki::Context hud;
     rhi::VertexStream uploads{device};
     std::vector<Instance> instances;
     std::vector<Batch> batches;
@@ -175,8 +237,9 @@ struct Renderer::Impl
         game.directory = root.empty() ? host.GetContentDir() : std::move(root);
         app.SetDepthBufferEnabled(true);
         const Path shaders = app.GetShaderDir() / "keke";
-        solid = MakePipeline(device, shaders, rhi::Depth::Less);
-        overlay = MakePipeline(device, shaders, rhi::Depth::Always);
+        display.emplace(device, shaders, rhi::Target::Display);
+        hud.SetDefaultStyle(app.GetUi().DefaultStyle());
+        hud.SetFont(app.GetUiRenderer());
     }
 
     ~Impl() { device.WaitIdle(); }
@@ -249,9 +312,8 @@ struct Renderer::Impl
         }
     }
 
-    void Draw(const Frame& frame, V2 origin, V2 extent)
+    void Draw(const Frame& frame, V2 origin, V2 extent, V2 screen, const Pass& pass, const ViewTransform& view)
     {
-        const V2 screen = app.GetWindow().GetSize2f();
         const V2 end = origin + extent;
         if (!(origin.x() >= -0.5f && origin.y() >= -0.5f && extent.x() > 0 && extent.y() > 0 &&
               end.x() <= screen.x() + 0.5f && end.y() <= screen.y() + 0.5f))
@@ -277,7 +339,7 @@ struct Renderer::Impl
             if (created) it->second.directory = directory;
             return it->second;
         };
-        const Projection projection(frame, origin, extent);
+        const Projection projection(frame, origin, extent, view);
         const Frustum frustum(projection.ClipRows());
         for (const Box& box : frame.boxes)
         {
@@ -299,13 +361,13 @@ struct Renderer::Impl
         const auto& buffer = uploads.Upload(std::as_bytes(std::span{instances}));
         device.SetViewport(origin, extent);
         const MatrixRows canvas{
-            edt::Vec4f{2.f / 1280.f, 0, 0, -1},
-            edt::Vec4f{0, -2.f / 720.f, 0, 1},
+            edt::Vec4f{2.f * view.zoom / 1280.f, 0, 0, view.offset.x() / 640.f - 1},
+            edt::Vec4f{0, -2.f * view.zoom / 720.f, 0, 1 - view.offset.y() / 360.f},
             edt::Vec4f{0, 0, 0, 0},
             edt::Vec4f{0, 0, 0, 1}};
         const std::span<const Batch> draws{batches};
-        DrawBatches(draws.first(solids), solid, projection.ClipRows(), buffer);
-        DrawBatches(draws.subspan(solids), overlay, canvas, buffer);
+        DrawBatches(draws.first(solids), pass.solid, projection.ClipRows(), buffer);
+        DrawBatches(draws.subspan(solids), pass.overlay, canvas, buffer);
         device.SetViewport({}, screen);
     }
 };
@@ -326,6 +388,32 @@ void Renderer::InvalidateScene() noexcept
 }
 void Renderer::Draw(const Frame& frame, V2 origin, V2 extent)
 {
-    impl_->Draw(frame, origin, extent);
+    impl_->Draw(frame, origin, extent, impl_->app.GetUi().Size(), *impl_->display, {});
+}
+void Renderer::Display(const Frame& frame, kiki::Rect canvas, const ViewTransform& view)
+{
+    if (canvas.size.Min() <= 0) return;
+    auto& s = *impl_;
+    s.Draw(frame, canvas.position, canvas.size, s.app.GetUi().Size(), *s.display, view);
+    Hud(s.app.GetUi(), s.hud, frame, canvas, view);
+}
+void Renderer::DrawTarget(const Frame& frame, const rhi::Texture& target, const ViewTransform& view)
+{
+    const V2 size = target.Size().Cast<float>();
+    if (size.Min() <= 0) return;
+    const auto canvas = FitCanvas(size);
+    auto& s = *impl_;
+    if (!s.offscreen) s.offscreen.emplace(s.device, s.app.GetShaderDir() / "keke", rhi::Target::RGBA8Depth);
+    s.device.RenderTarget(
+        target,
+        {Background.x(), Background.y(), Background.z(), 1.f},
+        false,
+        [&] { s.Draw(frame, canvas.position, canvas.size, size, *s.offscreen, view); });
+    if (frame.labels.empty()) return;
+    s.hud.BeginFrame(size, 0);
+    Hud(s.hud, s.hud, frame, canvas, view);
+    auto& ui = s.app.GetUiRenderer();
+    ui.UploadTarget(s.hud.EndFrame(), target);
+    s.device.RenderTarget(target, {}, true, [&] { ui.Render(); });
 }
 }  // namespace keke

@@ -103,7 +103,6 @@ struct Editor::State
     std::uint64_t version = 1;
     std::uint64_t asset_version = 0;
     bool restore = true;
-    bool flat_view = true;
     bool keep_world = true;
     bool snap = false;
     bool redraw = false;
@@ -998,27 +997,24 @@ struct Editor::State
         }
     }
 
-    void DropVisual(const Frame& frame, kiki::Rect view, V2 pixel, const Projection& projection)
+    void DropVisual(V2 pixel, const Projection& projection)
     {
         Object item;
         item.visual = assets.Assign(root / dragging_asset, {});
         item.name = dragging_asset.stem().string();
         if (item.visual->kind == VisualKind::Sprite)
         {
-            bool flat = frame.boxes.empty();
-            auto zero = SpritePosition({});
-            V2 center = projection.ProjectSprite(flat ? camera.Project(zero) : zero);
-            auto pos = (pixel - center) * V2{16, -9} / view.size / (flat ? camera.Zoom() : 1.f);
+            auto pos = (projection.UnprojectSprite(pixel) - SpritePosition({})) / V2{80, -80};
             item.position = {pos.x(), pos.y(), 0};
         }
         else
         {
             auto ray = projection.Ray(pixel);
-            if (std::abs(ray.z()) < 1.e-5f || frame.eye.z() * ray.z() >= 0)
+            if (std::abs(ray.z()) < 1.e-5f || projection.Eye().z() * ray.z() >= 0)
             {
                 throw std::invalid_argument("Drop the mesh on the ground plane");
             }
-            item.position = frame.eye - ray * (frame.eye.z() / ray.z());
+            item.position = projection.Eye() - ray * (projection.Eye().z() / ray.z());
         }
         Begin();
         item.id = NewId();
@@ -1051,12 +1047,7 @@ struct Editor::State
             if (auto it = indices.find(selection); it != indices.end()) selected = resolved[it->second].frame.position;
             camera.Update(ui, view, frame, selected);
         }
-        Projection projection(frame, view.position, view.size);
-        auto spritePoint = [&](V3 position)
-        {
-            auto point = SpritePosition(position);
-            return sprites ? camera.Project(point) : point;
-        };
+        Projection projection(frame, view.position, view.size, camera.Pose(frame));
         auto inSpriteSpace = [&](const Object& item)
         {
             return item.visual ? item.visual->kind == VisualKind::Sprite : sprites;
@@ -1066,7 +1057,7 @@ struct Editor::State
         {
             if (released)
             {
-                Try([&] { DropVisual(frame, view, mouse, projection); });
+                Try([&] { DropVisual(mouse, projection); });
             }
             else
             {
@@ -1080,7 +1071,7 @@ struct Editor::State
         std::optional<Row> hit, sprite_hit;
         std::vector<Box> boxes;
         std::vector<Row> box_rows;
-        auto canvas_cursor = cursor * V2{1280, 720} / view.size;
+        auto canvas_cursor = projection.UnprojectSprite(mouse);
         for (auto row : rows)
         {
             if (!resolved[row.index].active) continue;
@@ -1091,8 +1082,7 @@ struct Editor::State
                 auto& visual = *item.visual;
                 if (flat)
                 {
-                    auto d = (canvas_cursor - spritePoint(resolved[row.index].frame.position)) /
-                             (sprites ? camera.Zoom() : 1.f);
+                    auto d = canvas_cursor - SpritePosition(resolved[row.index].frame.position);
                     const auto inverse = SceneSprite(resolved[row.index].frame, visual).Model().TryInverse();
                     if (!inverse) continue;
                     const auto unit = inverse->Vector({d, 0});
@@ -1108,8 +1098,9 @@ struct Editor::State
                     box_rows.push_back(row);
                 }
             }
-            auto pixel = flat ? std::optional{projection.ProjectSprite(spritePoint(resolved[row.index].frame.position))}
-                              : projection.Project(resolved[row.index].frame.position);
+            auto pixel =
+                flat ? std::optional{projection.ProjectSprite(SpritePosition(resolved[row.index].frame.position))}
+                     : projection.Project(resolved[row.index].frame.position);
             if (!pixel) continue;
             const bool chosen = item.id == selection;
             float radius = ui.Scale() * (chosen ? 8.f : 3.f);
@@ -1178,11 +1169,11 @@ struct Editor::State
                     }
                     else
                     {
-                        auto normal = (frame.target - frame.eye).Normalized();
+                        auto normal = projection.Forward();
                         auto p = [&](V2 cursor)
                         {
                             auto ray = projection.Ray(cursor);
-                            return ray * ((move->world - frame.eye).Dot(normal) / ray.Dot(normal));
+                            return ray * ((move->world - projection.Eye()).Dot(normal) / ray.Dot(normal));
                         };
                         displacement = p(mouse) - p(move->start);
                     }
@@ -1444,13 +1435,9 @@ void Editor::AppendDraftVisuals(Frame& frame) const
     AppendResolvedVisuals(frame, draft_, state_->resolved, ScenePath().parent_path(), nullptr, state_->assets.Paths());
 }
 
-void Editor::PrepareView(Frame& frame)
+ViewTransform Editor::Camera(const Frame& frame) const
 {
-    state_->camera.Apply(frame);
-}
-bool Editor::CameraChanged() const
-{
-    return state_->camera.Dirty();
+    return state_->camera.Pose(frame);
 }
 Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Status& status, const Frame* frame)
 {
@@ -1489,14 +1476,7 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
             state.Notify("Could not save workspace layout", true);
         }
     }
-    if (frame) state.flat_view = frame->boxes.empty();
-    if (state.flat_view)
-    {
-        constexpr V2 canvas{1280, 720};
-        auto fitted = canvas * (view.size / canvas).Min();
-        view.position += (view.size - fitted) * .5f;
-        view.size = fitted;
-    }
+    view = MapCanvas(view.size, view);
     origin = view.position;
     extent = view.size;
     if (playing || ui.KeyPressed(KeyCode::Escape)) state.dragging_asset.clear();

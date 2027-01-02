@@ -5,11 +5,11 @@
         "Public": [
             "keke_scene",
             "keke_module",
+            "keke_klvk",
             "kiki"
         ],
         "Private": [
             "keke_scene_assets",
-            "keke_klvk",
             "keke_app",
             "keke_assets",
             "klvk_rhi"
