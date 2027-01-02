@@ -203,11 +203,6 @@ void Transform3D::SetLocalRotation(Quaternion rotation)
 
 World::World() : id_(detail::ReserveHandleId()) {}
 
-World::~World()
-{
-    Abort();
-}
-
 void World::Abort() noexcept
 {
     try

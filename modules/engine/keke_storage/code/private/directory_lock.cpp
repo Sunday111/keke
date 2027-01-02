@@ -22,11 +22,12 @@ DirectoryLock::DirectoryLock(const fs::path& directory, Access access)
     if (flock(fd_, access == Access::Write ? LOCK_EX : LOCK_SH) != 0)
     {
         const auto error = errno;
-        close(fd_);
+        Close();
         throw std::system_error(error, std::generic_category(), directory_.string());
     }
 }
-DirectoryLock::~DirectoryLock()
+
+void DirectoryLock::Close() noexcept
 {
     close(fd_);
 }
