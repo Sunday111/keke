@@ -1671,7 +1671,7 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
     state.redraw = false;
     if (state.pending && !state.move && !ui.IsActive() && !ui.WantsText()) state.Try([&] { state.Commit(); });
     if (primary) action = state.Modals(ui, action);
-    if (state.review && (action == Action::Play || action == Action::RunPlayer)) return Action::None;
+    if ((state.review || ui.HasModal()) && (action == Action::Play || action == Action::RunPlayer)) return Action::None;
     return action;
 }
 }  // namespace keke

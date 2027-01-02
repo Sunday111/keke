@@ -12,6 +12,7 @@
 #include "viewport.hpp"
 
 #ifdef KEKE_HOT_RELOAD
+#include "editor_application.hpp"
 #include "editor_restart.hpp"
 #include "hot_reload.hpp"
 #endif
@@ -249,6 +250,184 @@ void TestCamera()
     d.Draw();
     Check(d.editor.Camera(d.frame).eye == d.frame.eye, "Failed to restore game camera");
 }
+
+#ifdef KEKE_HOT_RELOAD
+void TestHistory(bool several)
+{
+    using namespace std::chrono_literals;
+    struct Trace final : Game
+    {
+        std::vector<Input> calls;
+        float x{};
+        bool active{};
+        void Tick(const Input& input) override
+        {
+            Check(active, "Tick before activation");
+            if (input.Pressed(Key::R)) throw std::runtime_error("tick rejected");
+            calls.push_back(input);
+            if (input.Down(Key::D)) ++x;
+            if (input.Pressed(Key::Space)) x += 10;
+        }
+        [[nodiscard]] Status Inspect() const override
+        {
+            return {.outcome = x >= 20 ? Outcome::Won : Outcome::Running, .score = static_cast<int>(x), .message = {}};
+        }
+        [[nodiscard]] std::optional<V3> PositionOf(std::string_view) const override { return V3{x, 0, 0}; }
+        void Draw(Frame&) const override {}
+    };
+    struct Host final : EditorApplication
+    {
+        Host() : EditorApplication(GameHost{}) { seed_ = 5; }
+        using Application::asset_root_;
+        using Application::DroppedTicks;
+        using Application::host_;
+        using Application::ReleaseInput;
+        using Application::ResetInput;
+        using Application::tick_;
+        using EditorApplication::BeginPlay;
+        using EditorApplication::EndPlay;
+        using EditorApplication::history_;
+        using EditorApplication::LiveStep;
+        using EditorApplication::UpdatePlay;
+    } host;
+    Driver d;
+    if (several)
+    {
+        d.Click("Add Viewport");
+        d.Click("Add Viewport");
+    }
+    auto draft = d.editor.Draft();
+    draft.objects.front().position.x() = 4;
+    host.asset_root_ = d.fixture.root;
+    auto make = [](const Scene& scene, std::uint64_t seed)
+    {
+        auto trace = std::make_unique<Trace>();
+        trace->x = scene.objects.front().position.x() + static_cast<float>(seed);
+        return trace;
+    };
+    bool reject = false;
+    host.host_.activate = [&](Game& game)
+    {
+        if (reject) throw std::runtime_error("restart rejected");
+        static_cast<Trace&>(game).active = true;
+    };
+    auto game = make(draft, 5);
+    auto& live = *game;
+    host.BeginPlay(draft, std::move(game));
+    auto& history = host.history_;
+    const auto& run = *history.Run();
+    draft.objects.front().position.x() = 99;
+    Check(run.samples.empty() && run.seed == 5 && run.root == d.fixture.root, "Wrong play start");
+    auto& ui = d.ui;
+    auto& views = d.editor.Views();
+    auto update = [&](std::chrono::nanoseconds elapsed, bool paused = false)
+    {
+        ui.BeginFrame(d.size, 1.f / 120);
+        const auto action = d.editor.Draw(ui, d.size, true, paused, {}, &d.frame);
+        host.UpdatePlay(views, ui, elapsed, paused, action);
+        views.FinishInput(ui);
+        ui.EndFrame();
+    };
+    Check(d.Click("Play") == Action::Play && views.InputView(), "Missing initial game view");
+    const auto canvas = views.InputView()->canvas;
+    ui.Move(canvas.position + canvas.size * .4f);
+    ui.Keyboard(kiki::Key::Space, true);
+    ui.Keyboard(kiki::Key::Space, false);
+    ui.Keyboard(kiki::Key::D, true);
+    update(5ms);
+    Check(run.samples.empty(), "Recorded pending input");
+    ui.Move(canvas.position + canvas.size * .5f);
+    update(46ms);
+    Check(
+        run.samples.size() == 3 && run.samples[0].Pressed(Key::Space) && run.samples[0].Released(Key::Space) &&
+            std::abs(run.samples[0].delta.x() - 128) < .01f && std::abs(run.samples[0].delta.y() - 72) < .01f &&
+            !run.samples[1].Pressed(Key::Space) && run.samples[1].delta == V2{},
+        "Fixed input edges");
+    if (several)
+    {
+        const auto& scene = views.items.front().canvas;
+        ui.Move(scene.position + scene.size * .5f);
+        ui.Mouse(kiki::ButtonId::Left, true);
+    }
+    else
+    {
+        ui.Keyboard(kiki::Key::D, false);
+    }
+    update(1s);
+    if (several)
+    {
+        Check(!views.InputView(), "Scene did not take focus");
+        ui.Mouse(kiki::ButtonId::Left, false);
+    }
+    Check(
+        host.DroppedTicks() == 55 && run.samples.size() == 8 && run.samples[3].Released(Key::D),
+        "Dropped time or focus");
+    host.ResetInput();
+    update(1s, true);
+    update(1s, true);
+    ui.Keyboard(kiki::Key::F7, true);
+    update(1s, true);
+    auto same = [](const Input& a, const Input& b)
+    {
+        return a.held == b.held && a.pressed == b.pressed && a.released == b.released && a.cursor == b.cursor &&
+               a.delta == b.delta;
+    };
+    Check(
+        run.samples.size() == 9 && host.tick_ == 9 && std::ranges::equal(run.samples, live.calls, same) &&
+            same(run.samples.back(), {}),
+        "Trace disagrees with game");
+    auto replay = make(run.scene, run.seed);
+    host.host_.activate(*replay);
+    for (const auto& sample : run.samples)
+    {
+        replay->Tick(sample);
+        if (replay->calls.size() == 1) Check(replay->Inspect().score == 20, "Incorrect first score");
+    }
+    Check(
+        replay->Inspect().outcome == Outcome::Won && replay->Inspect().score == 22 &&
+            replay->PositionOf("") == live.PositionOf(""),
+        "Replayed result");
+    reject = true;
+    try
+    {
+        host.BeginPlay(draft, make(draft, 5));
+    }
+    catch (const std::runtime_error&)
+    {
+    }
+    Check(history.Run() == &run && host.tick_ == 9, "Rejected restart changed recording");
+    Input bad;
+    bad.Set(Key::R, true);
+    try
+    {
+        host.LiveStep(bad);
+    }
+    catch (const std::runtime_error&)
+    {
+    }
+    Check(run.samples.size() == 9 && host.tick_ == 9, "Failed tick recorded");
+    reject = false;
+    host.BeginPlay(draft, make(draft, 5));
+    Check(
+        history.Run()->samples.empty() && host.tick_ == 0 &&
+            history.Run()->scene.objects.front().position == draft.objects.front().position,
+        "Restart retained history");
+    host.EndPlay();
+    Check(!history.Run(), "Stop retained history");
+    history = PlayHistory(2);
+    host.BeginPlay(draft, make(draft, 5));
+    host.LiveStep({});
+    host.LiveStep({});
+    Check(history.Run()->samples.size() == 2, "Early overflow");
+    host.LiveStep({});
+    host.LiveStep({});
+    Check(!history.Run() && !history.Unavailable().empty() && host.tick_ == 4, "Overflow stopped game");
+    history = PlayHistory(2, std::pmr::null_memory_resource());
+    host.BeginPlay(draft, make(draft, 5));
+    host.LiveStep({});
+    Check(!history.Run() && !history.Unavailable().empty() && host.tick_ == 1, "Allocation failure stopped game");
+}
+#endif
 
 void TestPointer()
 {
@@ -572,6 +751,8 @@ void Test()
         "Missing draft edit");
     Check(Revision(LoadScene(d.fixture.file, context)) == revision, "Inspector modified disk");
 #ifdef KEKE_HOT_RELOAD
+    TestHistory(false);
+    TestHistory(true);
     TestGameplayWatcher();
     editor.reload_state = Editor::ReloadState::Pending;
     d.Draw();
@@ -628,6 +809,13 @@ void Test()
     d.ui.Keyboard(kiki::Key::Escape, false);
     d.Draw();
     d.Click("gallery.json");
+    d.ui.Keyboard(kiki::Key::F5, true);
+    d.ui.Mouse(kiki::ButtonId::Left, true);
+    Check(d.Draw() == Action::None && d.ui.HasModal(), "Play started behind a scene change prompt");
+    d.ui.Keyboard(kiki::Key::F5, false);
+    d.ui.Mouse(kiki::ButtonId::Left, false);
+    d.Draw();
+    d.Click("Cancel");
     d.Click("Open scene");
     Check(d.ui.HasModal(), "Switching scene must prompt for unsaved changes");
     d.Click("Discard");

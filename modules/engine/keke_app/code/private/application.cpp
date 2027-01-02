@@ -283,16 +283,6 @@ void Application::Step(const Input& input)
     ++tick_;
     need_frame_ = true;
 }
-void Application::Advance()
-{
-    ticks_.Advance(
-        std::chrono::nanoseconds{GetLastFrameDurationNanoseconds()},
-        [this](const Input& sample)
-        {
-            Step(sample);
-            if (last_cursor_) ticks_.Pending().cursor = *last_cursor_;
-        });
-}
 void Application::Extract(const Game& game)
 {
     frame_.eye = Frame{}.eye;
@@ -325,7 +315,7 @@ void Application::Tick()
     const auto framebuffer = GetUi().Size();
     const auto canvas = FitCanvas(framebuffer);
     SampleInput(canvas);
-    Advance();
+    Advance(std::chrono::nanoseconds{GetLastFrameDurationNanoseconds()}, [this](const Input& sample) { Step(sample); });
     Extract(*game_);
     renderer_->Display(frame_, canvas);
 }

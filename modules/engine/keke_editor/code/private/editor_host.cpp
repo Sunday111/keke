@@ -18,6 +18,7 @@
 
 #include "hot_reload.hpp"
 #endif
+#include "editor_application.hpp"
 #include "editor_restart.hpp"
 #include "player_process.hpp"
 #include "rendering_panel.hpp"
@@ -27,7 +28,7 @@ namespace keke
 namespace
 {
 namespace fs = std::filesystem;
-class EditorHost final : public Application
+class EditorHost final : public EditorApplication
 {
 public:
     EditorHost(
@@ -37,7 +38,7 @@ public:
         std::string_view slug,
         std::string_view manifest,
         Restart& restart)
-        : Application(engine.Host()),
+        : EditorApplication(engine.Host()),
           restart_(restart),
           extensions_(extensions),
           engine_(engine),
@@ -137,7 +138,7 @@ private:
                 mode);
             if (game_)
             {
-                ResetGame(draft, std::move(candidate));
+                BeginPlay(draft, std::move(candidate));
             }
             else
             {
@@ -261,9 +262,8 @@ private:
     }
     void Stop()
     {
-        game_.reset();
+        EndPlay();
         paused_ = false;
-        ResetInput();
     }
     void Preview()
     {
@@ -414,7 +414,8 @@ private:
                 break;
             case Action::Play:
                 asset_root_ = editor.ScenePath().parent_path();
-                Start(editor.Draft(), host_.factory);
+                Validate(editor.Draft());
+                BeginPlay(editor.Draft(), InstantiateGame(host_.factory, editor.Draft(), seed_, GameMode::Play));
                 preview_.reset();
                 paused_ = false;
                 preview_version_.reset();
@@ -424,7 +425,6 @@ private:
                 ResetInput();
                 break;
             case Action::Step:
-                if (game_ && paused_) Step({});
                 break;
             case Action::Stop:
                 child_.Stop();
@@ -435,20 +435,12 @@ private:
             }
             if (game_)
             {
-                if (!paused_ && action == Action::None)
-                {
-                    if (GetUi().HasModal())
-                    {
-                        ResetInput();
-                    }
-                    else
-                    {
-                        auto& views = editor.Views();
-                        if (views.TakeTransfer()) ReleaseInput();
-                        if (auto* view = views.InputView()) SampleInput(view->canvas, &view->image, &view->Ui(GetUi()));
-                        Advance();
-                    }
-                }
+                UpdatePlay(
+                    editor.Views(),
+                    GetUi(),
+                    std::chrono::nanoseconds{GetLastFrameDurationNanoseconds()},
+                    paused_,
+                    action);
                 if (need_frame_)
                 {
                     Extract(*game_);

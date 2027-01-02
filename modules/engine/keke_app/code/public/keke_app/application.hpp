@@ -33,7 +33,17 @@ protected:
     std::unique_ptr<Renderer> renderer_;
     const Input&
     SampleInput(kiki::Rect canvas, const kiki::ImageRegion* region = nullptr, const kiki::Context* source = nullptr);
-    void Advance();
+    void Advance(std::chrono::nanoseconds elapsed, auto&& step)
+    {
+        ticks_.Advance(
+            elapsed,
+            [this, &step](const Input& sample)
+            {
+                step(sample);
+                if (last_cursor_) ticks_.Pending().cursor = *last_cursor_;
+            });
+    }
+
     void Step(const Input& input);
     std::uint64_t tick_ = 0;
     bool need_frame_ = true;
