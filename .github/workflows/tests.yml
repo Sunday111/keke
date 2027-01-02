@@ -28,10 +28,10 @@ jobs:
         working-directory: ws/keke
         run: |
           "$GITHUB_WORKSPACE/yae/yae" configure --frozen
-          set -- keke_switchyard_example_dev keke_module_tests keke_world_tests keke_input_tests keke_spatial_tests keke_scene_tests \
+          set -- keke_soak_tests keke_module_tests keke_world_tests keke_input_tests keke_spatial_tests keke_scene_tests \
             keke_editor_tests keke_assets_tests keke_render_tests keke_import_tests
           for game in drift_orchard switchyard lantern_vault snake emberwing twinforge; do
-            for host in cli editor player; do
+            for host in cli dev; do
               set -- "$@" "keke_${game}_example_${host}"
             done
           done

@@ -4,6 +4,7 @@
         "Public": [],
         "Private": [
             "keke_drift_orchard_example",
+            "keke_module",
             "keke_world",
             "keke_scene",
             "clip"

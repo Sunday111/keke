@@ -49,11 +49,13 @@ def main():
         apis = subprocess.check_output([host, "--built-apis"], text=True, timeout=15)
         assert json.loads(apis) == list(enabled), apis
     with tempfile.TemporaryDirectory() as directory:
-        default = subprocess.check_output(
-            [editor.resolve(), "--klvk", "graphics", "--json", "--api", enabled[0]],
-            cwd=directory, text=True, timeout=30,
-        )
-        assert json.loads(default)["accepted"], default
+        manifest = ROOT / "modules/games/drift_orchard/game.keke.json"
+        for command in ([editor.resolve()], [editor.resolve(), "--manifest", manifest], [player.resolve(), "--manifest", manifest]):
+            default = subprocess.check_output(
+                [*command, "--klvk", "graphics", "--json", "--api", enabled[0]],
+                cwd=directory, text=True, timeout=30,
+            )
+            assert json.loads(default)["accepted"], default
         # A partial rebuild can leave a player from an earlier configuration.
         stale = Path(directory) / "stale"
         stale.mkdir()

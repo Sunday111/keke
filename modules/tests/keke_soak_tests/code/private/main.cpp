@@ -4,17 +4,24 @@
 #include <clip/command.hpp>
 #include <filesystem>
 #include <iostream>
+#include <keke_module/module.hpp>
 #include <keke_scene/scene.hpp>
 #include <stdexcept>
+
+namespace keke
+{
+extern "C" GameModule* Make_keke_drift_orchard_example();
+}
 
 namespace keke::tests
 {
 namespace
 {
 
-void Play(const Scene& snapshot)
+void Play(const GameHost& host, const Scene& snapshot)
 {
-    auto game = CreateGame(snapshot, 7);
+    auto game = host.factory(snapshot, 7, GameMode::Play);
+    host.activate(*game);
     auto initial = game->Inspect();
     if (initial.outcome != Outcome::Running || initial.score != 0)
     {
@@ -50,7 +57,9 @@ void Play(const Scene& snapshot)
 
 void Run(const std::filesystem::path& path, std::size_t cycles)
 {
-    auto draft = LoadScene(path);
+    Engine engine({.gameplay = [] { return std::unique_ptr<GameModule>(Make_keke_drift_orchard_example()); }});
+    auto host = engine.Host();
+    auto draft = LoadScene(path, host.context);
     const auto saved = Revision(draft);
     auto player = std::ranges::find(draft.objects, "player", &Object::id);
     if (player == draft.objects.end()) throw std::runtime_error("Missing Drift Orchard basket");
@@ -60,13 +69,13 @@ void Run(const std::filesystem::path& path, std::size_t cycles)
     for (std::size_t i = 0; i < cycles; ++i)
     {
         const auto snapshot = Scene(draft);
-        Play(snapshot);
+        Play(host, snapshot);
         if (Revision(snapshot) != edited || Revision(draft) != edited)
         {
             throw std::runtime_error("Play changed authored state");
         }
     }
-    if (Revision(LoadScene(path)) != saved) throw std::runtime_error("Source scene changed on disk");
+    if (Revision(LoadScene(path, host.context)) != saved) throw std::runtime_error("Source scene changed on disk");
     std::cout << "Drift Orchard sessions=" << cycles << " ticks_per_session=61";
     rusage usage{};
     if (getrusage(RUSAGE_SELF, &usage) == 0)

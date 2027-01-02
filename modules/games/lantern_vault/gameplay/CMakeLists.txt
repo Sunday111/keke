@@ -1,15 +1,14 @@
 cmake_minimum_required(VERSION 3.29)
 include(set_compiler_options)
 set(module_source_files
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/lantern_vault.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/optics.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/keke_lantern_vault_example/light_paths.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/keke_lantern_vault_example/paths.hpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/lantern_vault.cpp)
 add_library(keke_lantern_vault_example STATIC ${module_source_files})
 set_generic_compiler_options(keke_lantern_vault_example PRIVATE)
 target_link_libraries(keke_lantern_vault_example PUBLIC keke_game
                                                         keke_world)
-target_link_libraries(keke_lantern_vault_example PRIVATE keke_spatial_3d)
+target_link_libraries(keke_lantern_vault_example PRIVATE keke_lantern_vault_optics
+                                                         keke_module
+                                                         keke_spatial_3d)
 target_include_directories(keke_lantern_vault_example PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/code/public)
 target_include_directories(keke_lantern_vault_example PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/code/private)
 add_custom_target(keke_lantern_vault_example_copy_files ALL

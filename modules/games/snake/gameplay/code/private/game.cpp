@@ -1,6 +1,7 @@
 #include <deque>
 #include <keke_example_support/canvas.hpp>
 #include <keke_example_support/mode.hpp>
+#include <keke_module/module.hpp>
 #include <random>
 
 namespace keke
@@ -517,8 +518,27 @@ void Snake::Draw(Frame& frame) const
     }
 }
 }  // namespace
-std::unique_ptr<Game> CreateGame(const Scene& scene, std::uint64_t seed, GameMode)
+namespace
 {
-    return std::make_unique<Snake>(arcade::Settings(scene, "board"), seed);
+class SnakeModule final : public GameModule
+{
+public:
+    static constexpr auto ReflectType()
+    {
+        return refl::StaticClassTypeInfo<SnakeModule>(
+            "SnakeModule",
+            TypeId::Create("EF55B963-64D9-4245-9322-B2DAE1265339"));
+    }
+    [[nodiscard]] TypeId GetTypeId() const noexcept override { return TypeIdOf<SnakeModule>(); }
+    std::unique_ptr<Game> CreateGame(const Scene& scene, SessionContext& context) override
+    {
+        return std::make_unique<Snake>(arcade::Settings(scene, "board"), context.Seed());
+    }
+};
+}  // namespace
+extern "C" GameModule* Make_keke_snake_example()
+{
+    return std::make_unique<SnakeModule>().release();
 }
+
 }  // namespace keke

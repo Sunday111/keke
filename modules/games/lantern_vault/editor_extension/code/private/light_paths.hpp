@@ -2,7 +2,7 @@
 
 #include <format>
 #include <keke_editor/editor.hpp>
-#include <keke_lantern_vault_example/paths.hpp>
+#include <keke_lantern_vault_optics/paths.hpp>
 #include <kiki/ui.hpp>
 
 namespace lantern_vault

@@ -1,0 +1,6 @@
+{
+    "ModuleType": "Library",
+    "Dependencies": {
+        "Private": ["keke_lantern_vault_optics", "keke_editor"]
+    }
+}

@@ -16,6 +16,8 @@ The Explorer's speed controls walking in metres per second. Mirror orientation r
 
 The Light paths editor panel traces the authored orientations. Click a bounce to select the mirror. During Play the HUD reports live bounces and receiver state.
 
+The resident panel and gameplay share the CPU library `keke_lantern_vault_optics`. Rebuild and restart the editor after changing the shared optics or panel. Gameplay edits alone can reload during Play.
+
 ## Checks
 
 Run each scenario from the engine root, for example

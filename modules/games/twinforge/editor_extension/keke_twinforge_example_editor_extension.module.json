@@ -1,0 +1,6 @@
+{
+    "ModuleType": "Library",
+    "Dependencies": {
+        "Private": ["keke_editor"]
+    }
+}

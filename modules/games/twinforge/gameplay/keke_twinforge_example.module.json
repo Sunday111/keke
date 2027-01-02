@@ -5,6 +5,7 @@
             "keke_game"
         ],
         "Private": [
+            "keke_module",
             "keke_example_support"
         ]
     },

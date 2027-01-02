@@ -1,5 +1,6 @@
 #include <keke_example_support/canvas.hpp>
 #include <keke_example_support/mode.hpp>
+#include <keke_module/module.hpp>
 #include <random>
 
 #include "board.hpp"
@@ -10,7 +11,6 @@ namespace
 {
 using arcade::Mode;
 using keke::Color;
-using keke::CreateGame;
 using keke::Frame;
 using keke::Game;
 using keke::GameMode;
@@ -352,8 +352,27 @@ void Twinforge::Draw(Frame& frame) const
 }  // namespace forge
 namespace keke
 {
-std::unique_ptr<Game> CreateGame(const Scene& scene, std::uint64_t seed, GameMode)
+namespace
 {
-    return std::make_unique<forge::Twinforge>(arcade::Settings(scene, "forge"), seed);
+class TwinforgeModule final : public GameModule
+{
+public:
+    static constexpr auto ReflectType()
+    {
+        return refl::StaticClassTypeInfo<TwinforgeModule>(
+            "TwinforgeModule",
+            TypeId::Create("42367CF9-C7E9-4E3A-A92E-ABF5EF61CBD1"));
+    }
+    [[nodiscard]] TypeId GetTypeId() const noexcept override { return TypeIdOf<TwinforgeModule>(); }
+    std::unique_ptr<Game> CreateGame(const Scene& scene, SessionContext& context) override
+    {
+        return std::make_unique<forge::Twinforge>(arcade::Settings(scene, "forge"), context.Seed());
+    }
+};
+}  // namespace
+extern "C" GameModule* Make_keke_twinforge_example()
+{
+    return std::make_unique<TwinforgeModule>().release();
 }
+
 }  // namespace keke

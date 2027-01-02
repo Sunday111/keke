@@ -1,3 +1,4 @@
+#include <keke_module/module.hpp>
 #include <keke_spatial_2d/spatial.hpp>
 #include <random>
 #include <utility>
@@ -225,8 +226,27 @@ private:
 
 namespace keke
 {
-std::unique_ptr<Game> CreateGame(const Scene& scene, std::uint64_t seed, GameMode mode)
+namespace
 {
-    return std::make_unique<orchard::Orchard>(scene, seed, mode);
+class DriftOrchardModule final : public GameModule
+{
+public:
+    static constexpr auto ReflectType()
+    {
+        return refl::StaticClassTypeInfo<DriftOrchardModule>(
+            "DriftOrchardModule",
+            TypeId::Create("80E05091-7520-481C-B9F4-1D3306661C56"));
+    }
+    [[nodiscard]] TypeId GetTypeId() const noexcept override { return TypeIdOf<DriftOrchardModule>(); }
+    std::unique_ptr<Game> CreateGame(const Scene& scene, SessionContext& context) override
+    {
+        return std::make_unique<orchard::Orchard>(scene, context.Seed(), context.Mode());
+    }
+};
+}  // namespace
+extern "C" GameModule* Make_keke_drift_orchard_example()
+{
+    return std::make_unique<DriftOrchardModule>().release();
 }
+
 }  // namespace keke

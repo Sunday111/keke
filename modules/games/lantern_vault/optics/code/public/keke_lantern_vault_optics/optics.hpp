@@ -16,7 +16,7 @@ struct Mirror
     Vec2f centre;
     unsigned orientation{};
 
-    Vec2f Normal() const
+    [[nodiscard]] Vec2f Normal() const
     {
         constexpr float diagonal = 0.70710678f;
         constexpr std::array<Vec2f, 4> normals{
@@ -112,4 +112,14 @@ Trace(const Circuit& circuit, std::span<const Mirror> mirrors, Vec2f room_min, V
     path.exhausted = true;
     return path;
 }
+}  // namespace keke::vault
+
+#include <keke_game/game.hpp>
+namespace keke::vault
+{
+inline constexpr float depth = 12;
+const Object& RequireRoot(const Scene& scene, std::string_view id);
+V2 XY(V3 p);
+unsigned Orientation(const Object& mirror);
+std::vector<Circuit> Circuits(const Scene& scene, const Object& room, unsigned index);
 }  // namespace keke::vault
