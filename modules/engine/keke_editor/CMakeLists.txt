@@ -2,11 +2,13 @@ cmake_minimum_required(VERSION 3.29)
 include(set_compiler_options)
 set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/editor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/editor_application.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/editor_assets.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/editor_host.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/editor_restart.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/hot_reload.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/hot_reload.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/play_history.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/player_process.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/prefab_review.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/reload_linux.cpp
