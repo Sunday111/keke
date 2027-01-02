@@ -4,7 +4,7 @@
         "Public": [],
         "Private": [
             "keke_cli",
-            "keke_lantern_vault_example"
+            "keke_module"
         ]
     }
 }

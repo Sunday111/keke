@@ -1,5 +1,12 @@
-#include <keke_app/host.hpp>
+#include "keke_project.hpp"
+
 int main(int argc, char** argv)
 {
-    return keke::RunEditor(argc, argv, "keke_twinforge_example", KEKE_PROJECT_MANIFEST, {.factory = keke::CreateGame});
+    return keke::RunEditorProject(
+        argc,
+        argv,
+        "keke_twinforge_example",
+        KEKE_PROJECT_MANIFEST,
+        keke::GameplayTarget,
+        keke::Project);
 }

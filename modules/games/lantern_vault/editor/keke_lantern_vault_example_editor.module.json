@@ -4,8 +4,7 @@
         "Public": [],
         "Private": [
             "keke_editor",
-            "keke_app",
-            "keke_lantern_vault_example"
+            "keke_app"
         ]
     }
 }

@@ -6,6 +6,7 @@
             "keke_world"
         ],
         "Private": [
+            "keke_module",
             "keke_spatial_2d"
         ]
     },

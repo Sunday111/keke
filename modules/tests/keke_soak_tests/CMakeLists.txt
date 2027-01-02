@@ -6,6 +6,7 @@ set(module_source_files
 add_executable(keke_soak_tests ${module_source_files})
 set_generic_compiler_options(keke_soak_tests PRIVATE)
 target_link_libraries(keke_soak_tests PRIVATE keke_drift_orchard_example
+                                              keke_module
                                               keke_world
                                               keke_scene
                                               clip)

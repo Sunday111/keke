@@ -1,4 +1,7 @@
 {
-    "version": 1,
-    "scene": "gameplay/content/keke_snake_example/scene.json"
+    "version": 2,
+    "game": "keke_snake_example",
+    "scene": "gameplay/content/keke_snake_example/scene.json",
+    "modules": [],
+    "editorModules": []
 }

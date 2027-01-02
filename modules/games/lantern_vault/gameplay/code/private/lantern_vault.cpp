@@ -1,12 +1,11 @@
 #include <keke_game/game.hpp>
-#include <keke_lantern_vault_example/paths.hpp>
+#include <keke_lantern_vault_optics/optics.hpp>
+#include <keke_module/module.hpp>
 #include <keke_spatial_3d/spatial.hpp>
 #include <keke_world/world.hpp>
 #include <numbers>
 #include <stdexcept>
 #include <string_view>
-
-#include "optics.hpp"
 
 namespace keke::vault
 {
@@ -15,56 +14,8 @@ namespace
 constexpr Color gold{1, .63f, .17f, 1}, cyan{.12f, .95f, .95f, 1}, stone{.19f, .22f, .31f, 1},
     slate{.09f, .105f, .16f, 1}, brass{.75f, .39f, .105f, 1};
 constexpr float beam_height = 1.5f;
-constexpr float depth = 12;
 constexpr float radius = .28f;
 constexpr float quarter = std::numbers::pi_v<float> / 4;
-
-const Object& RequireRoot(const Scene& scene, std::string_view id)
-{
-    for (const auto& item : scene.objects)
-    {
-        if (item.id != id) continue;
-        if (!item.parent.empty()) throw std::invalid_argument("Lantern Vault requires a root object for " + item.id);
-        if (!item.enabled) throw std::invalid_argument("Lantern Vault requires " + item.id + " to be enabled");
-        return item;
-    }
-    throw std::invalid_argument("Lantern Vault is missing " + std::string(id));
-}
-
-V2 XY(V3 p)
-{
-    return {p.x(), p.y()};
-}
-
-unsigned Orientation(const Object& mirror)
-{
-    return static_cast<unsigned>(std::clamp(mirror.properties.at("orientation"), 0.f, 3.f));
-}
-
-std::vector<Circuit> Circuits(const Scene& scene, const Object& room, unsigned index)
-{
-    std::vector<Circuit> result;
-    const V2 p = XY(room.position);
-    for (const auto& lamp : scene.objects)
-    {
-        if (lamp.parent != room.id || !lamp.properties.contains("lamp")) continue;
-        for (const auto& lens : scene.objects)
-        {
-            if (lens.parent != lamp.id || !lens.properties.contains("azure")) continue;
-            const auto source = XY(room.LocalFrame().Compose(lamp.LocalFrame()).Compose(lens.LocalFrame()).position);
-            const bool azure = lens.properties.at("azure") > .5f;
-            const auto target = index == 2 ? V2{9, 4.7f} : V2{11.7f, azure ? 1.4f : -1.4f};
-            result.push_back(
-                {.source = source,
-                 .direction = {0, source.y() > p.y() ? -1.f : 1.f},
-                 .receiver = p + target,
-                 .azure = azure,
-                 .enabled = lamp.enabled && lens.enabled});
-        }
-    }
-    if (result.empty() || result.size() > 2) throw std::invalid_argument("Expected one or two lamps in " + room.name);
-    return result;
-}
 
 struct Reflector final : Component
 {
@@ -541,51 +492,27 @@ void AddRoomGeometry(Frame& frame, const Room& room, const Reflector* focus, uns
 
 namespace keke
 {
-std::unique_ptr<Game> CreateGame(const Scene& scene, std::uint64_t, GameMode mode)
+namespace
 {
-    return std::make_unique<vault::Vault>(scene, mode);
-}
-}  // namespace keke
-
-namespace lantern_vault
+class LanternVaultModule final : public GameModule
 {
-std::vector<Trace> TraceLights(const keke::Scene& scene)
-{
-    using keke::vault::Circuits;
-    using keke::vault::depth;
-    using keke::vault::Mirror;
-    using keke::vault::Orientation;
-    using keke::vault::RequireRoot;
-    using keke::vault::Vec2f;
-    using keke::vault::XY;
-    std::vector<Trace> result;
-    for (unsigned index = 0; index < 3; ++index)
+public:
+    static constexpr auto ReflectType()
     {
-        const auto& room = RequireRoot(scene, "room" + std::to_string(index));
-        const auto p = XY(room.position);
-        std::vector<Mirror> mirrors;
-        std::vector<std::string> ids;
-        for (const auto& item : scene.objects)
-        {
-            if (item.parent != room.id || !item.enabled || !item.properties.contains("orientation")) continue;
-            ids.push_back(item.id);
-            mirrors.push_back({.centre = XY(item.position) + p, .orientation = Orientation(item)});
-        }
-        for (const auto& circuit : Circuits(scene, room, index))
-        {
-            if (!circuit.enabled) continue;
-            const auto path = keke::vault::Trace(circuit, mirrors, p + Vec2f{0, -5}, p + Vec2f{depth, 5}, index == 1);
-            auto& row = result.emplace_back();
-            row.chamber = room.name;
-            row.colour = circuit.azure ? "Azure" : "Amber";
-            row.state = path.powered ? "Linked" : path.exhausted ? "Loop" : "Lost";
-            for (std::size_t j = 0; j < path.count; ++j)
-            {
-                auto target = (j == 0 || j + 1 == path.count) ? std::string{} : ids[path.mirror_indices[j]];
-                row.points.push_back({.target = std::move(target), .position = path.points[j]});
-            }
-        }
+        return refl::StaticClassTypeInfo<LanternVaultModule>(
+            "LanternVaultModule",
+            TypeId::Create("5B1289E4-0BA7-4B7B-B23D-34ADA978BC80"));
     }
-    return result;
+    [[nodiscard]] TypeId GetTypeId() const noexcept override { return TypeIdOf<LanternVaultModule>(); }
+    std::unique_ptr<Game> CreateGame(const Scene& scene, SessionContext& context) override
+    {
+        return std::make_unique<vault::Vault>(scene, context.Mode());
+    }
+};
+}  // namespace
+extern "C" GameModule* Make_keke_lantern_vault_example()
+{
+    return std::make_unique<LanternVaultModule>().release();
 }
-}  // namespace lantern_vault
+
+}  // namespace keke

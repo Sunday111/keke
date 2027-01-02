@@ -1,5 +1,11 @@
 #include <keke_app/host.hpp>
+
+#include "keke_project.hpp"
 int main(int argc, char** argv)
 {
-    return keke::RunPlayer(argc, argv, "keke_lantern_vault_example", {.factory = keke::CreateGame});
+    return keke::RunProject(
+        argc,
+        argv,
+        keke::Project,
+        [&](keke::Engine& engine) { return keke::RunPlayer(argc, argv, "keke_lantern_vault_example", engine.Host()); });
 }

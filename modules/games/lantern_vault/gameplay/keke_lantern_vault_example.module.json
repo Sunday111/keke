@@ -6,6 +6,8 @@
             "keke_world"
         ],
         "Private": [
+            "keke_lantern_vault_optics",
+            "keke_module",
             "keke_spatial_3d"
         ]
     },

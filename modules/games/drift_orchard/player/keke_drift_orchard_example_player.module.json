@@ -4,7 +4,7 @@
         "Public": [],
         "Private": [
             "keke_app",
-            "keke_drift_orchard_example"
+            "keke_module"
         ]
     }
 }

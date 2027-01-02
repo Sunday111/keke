@@ -6,7 +6,8 @@ set(module_source_files
 add_library(keke_twinforge_example STATIC ${module_source_files})
 set_generic_compiler_options(keke_twinforge_example PRIVATE)
 target_link_libraries(keke_twinforge_example PUBLIC keke_game)
-target_link_libraries(keke_twinforge_example PRIVATE keke_example_support)
+target_link_libraries(keke_twinforge_example PRIVATE keke_module
+                                                     keke_example_support)
 target_include_directories(keke_twinforge_example PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/code/public)
 target_include_directories(keke_twinforge_example PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/code/private)
 add_custom_target(keke_twinforge_example_copy_files ALL

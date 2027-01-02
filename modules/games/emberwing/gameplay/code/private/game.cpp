@@ -1,5 +1,6 @@
 #include <keke_example_support/canvas.hpp>
 #include <keke_example_support/settings.hpp>
+#include <keke_module/module.hpp>
 #include <random>
 
 namespace keke
@@ -282,8 +283,27 @@ void Emberwing::Draw(Frame& frame) const
     c.Text({640, 691}, "SPACE OR CLICK TO FLAP     E PAUSE     R RESET", 3, cream);
 }
 }  // namespace
-std::unique_ptr<Game> CreateGame(const Scene& scene, std::uint64_t seed, GameMode)
+namespace
 {
-    return std::make_unique<Emberwing>(arcade::Settings(scene, "flight"), seed);
+class EmberwingModule final : public GameModule
+{
+public:
+    static constexpr auto ReflectType()
+    {
+        return refl::StaticClassTypeInfo<EmberwingModule>(
+            "EmberwingModule",
+            TypeId::Create("83701184-C598-49EB-9239-D0BAF6F2E75A"));
+    }
+    [[nodiscard]] TypeId GetTypeId() const noexcept override { return TypeIdOf<EmberwingModule>(); }
+    std::unique_ptr<Game> CreateGame(const Scene& scene, SessionContext& context) override
+    {
+        return std::make_unique<Emberwing>(arcade::Settings(scene, "flight"), context.Seed());
+    }
+};
+}  // namespace
+extern "C" GameModule* Make_keke_emberwing_example()
+{
+    return std::make_unique<EmberwingModule>().release();
 }
+
 }  // namespace keke
