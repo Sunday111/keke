@@ -355,7 +355,25 @@ struct Renderer::Impl
         for (const Sprite& sprite : frame.sprites)
         {
             auto& resources = resourcesFor(sprite.asset_root);
-            Add(quad, Texture(resources, sprite.texture), V3{sprite.center, 0.f}, sprite.Model(), sprite.color);
+            auto center = sprite.center;
+            auto model = sprite.Model();
+            if (sprite.line != LineAxis::None)
+            {
+                const size_t axis = sprite.line == LineAxis::Horizontal ? 1 : 0;
+                if (sprite.size.Min() <= 0 || view.zoom <= 0) continue;
+                const double span = axis == 0 ? 1280 : 720;
+                const auto pixels = static_cast<double>(extent[axis]);
+                const auto zoom = static_cast<double>(view.zoom);
+                const double projected = double{center[axis]} * zoom + double{view.offset[axis]};
+                const double pixel = double{origin[axis]} + projected * pixels / span;
+                const double width = std::max(1.0, std::round(double{sprite.size[axis]} * zoom * pixels / span));
+                const double snapped = std::floor(pixel - width * .5 + .5) + width * .5;
+                const double units = span / (pixels * zoom);
+                center[axis] += static_cast<float>((snapped - pixel) * units);
+                auto& across = axis == 0 ? model.x : model.y;
+                across[axis] = static_cast<float>(width * units);
+            }
+            Add(quad, Texture(resources, sprite.texture), V3{center, 0.f}, model, sprite.color);
         }
         if (instances.empty()) return;
         const auto& buffer = uploads.Upload(std::as_bytes(std::span{instances}));

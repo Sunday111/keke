@@ -406,11 +406,11 @@ void Snake::Draw(Frame& frame) const
     c.Rect({640, 360}, size, p.shade);
     for (int x = 1; x < board.columns; ++x)
     {
-        c.Rect(board.Pixel({.x = x, .y = board.rows / 2}) - V2{pitch * .5f, 0}, {1, size.y()}, p.black);
+        frame.VerticalLine(board.Pixel({.x = x, .y = board.rows / 2}) - V2{pitch * .5f, 0}, size.y(), p.black);
     }
     for (int y = 1; y < board.rows; ++y)
     {
-        c.Rect(board.Pixel({.x = board.columns / 2, .y = y}) - V2{0, pitch * .5f}, {size.x(), 1}, p.black);
+        frame.HorizontalLine(board.Pixel({.x = board.columns / 2, .y = y}) - V2{0, pitch * .5f}, size.x(), p.black);
     }
     for (float x : {55.f, 1225.f})
     {
