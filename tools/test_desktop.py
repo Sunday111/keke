@@ -265,14 +265,14 @@ def check_scene_view(editor, scene, directory, graphics):
                        dict(frame=frame+2, type="mouse_button", button=button, action="release")])
 
     drag(2, [530, 226], [560, 226])  # Move Clay works
-    drag(5, [180, 15])  # Undo
+    drag(5, [240, 15])  # Undo
     drag(8, [540, 290], [600, 290], "right")
     for frame, key in [(11, "f5"), (14, "f8"), (16, "home")]:
         for i, action in enumerate(("press", "release")):
             events.append(dict(frame=frame+i, type="key", key=key, action=action))
     drag(19, [1100, 469])  # Delete the selected station
     drag(23, [470, 354])  # Confirm, making the draft unplayable
-    drag(27, [180, 15])  # Undo
+    drag(27, [240, 15])  # Undo
     drag(31, [285, 75], [410, 180])
     drag(35, [678, 15])  # Reset layout
     frames = [1, 4, 7, 10, 12, 14, 16, 25, 29, 34, 38]

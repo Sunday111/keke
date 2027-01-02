@@ -114,6 +114,7 @@ struct Editor::State
     std::uint64_t version = 1;
     std::uint64_t asset_version = 0;
     bool restore = true;
+    bool editing_text{};
     bool keep_world = true;
     bool snap = false;
     bool redraw = false;
@@ -147,6 +148,7 @@ struct Editor::State
         workspace.Register("Content", kiki::Dock::Bottom);
         workspace.Register("Console", kiki::Dock::Bottom);
         workspace.Register("Profiler", kiki::Dock::Bottom);
+        RegisterCommands();
         Notify("Opened " + file.filename().string());
         Scan();
         Rebuild();
@@ -948,6 +950,7 @@ struct Editor::State
     }
 
     void DrawPanel(
+        const CommandContext& command_context,
         Ui& ui,
         std::string_view name,
         bool playing,
@@ -957,7 +960,7 @@ struct Editor::State
     {
         if (auto* viewport = views.Find(name))
         {
-            viewport->Layout(ui, views.items.size() > 1);
+            viewport->Layout(ui, command_context);
         }
         else if (name == "Hierarchy")
         {
@@ -1221,10 +1224,212 @@ struct Editor::State
         }
     }
 
-    Action Toolbar(Ui& ui, float height, bool playing, bool paused, bool is_dirty, const Status& status, Editor& editor)
+    void RegisterCommands()
     {
-        const bool external = editor.external_player;
-        Action action = Action::None;
+        using Scope = CommandScope;
+        using C = const CommandContext&;
+        auto& commands = views.commands;
+        auto idle = [](C c)
+        {
+            return c.playing ? "Stop Play first" : "";
+        };
+        auto launch = [](C c)
+        {
+            return c.editor.external_player        ? "Player is running"
+                   : c.playing                     ? "Already playing"
+                   : c.editor.HasPrefabConflicts() ? "Resolve prefab conflicts"
+                                                   : "";
+        };
+        auto controls = [](C c)
+        {
+#ifdef KEKE_HOT_RELOAD
+            if (c.editor.reload_state == Editor::ReloadState::Replaying) return "Replay in progress";
+#endif
+            return c.playing ? "" : "Start Play first";
+        };
+        auto host = [this](Action action)
+        {
+            return [this, action](C)
+            {
+                if (action == Action::Play || action == Action::RunPlayer)
+                {
+                    RefreshAssets(EditorAssets::Trigger::Launch);
+                    if (!assets.Issue().empty()) return;
+                }
+                views.commands.action = action;
+            };
+        };
+        commands.Register(
+            {.id = "save",
+             .name = "Save",
+             .scope = Scope::Main,
+             .shortcut = {.key = KeyCode::S, .ctrl = true},
+             .unavailable =
+                 [](C c)
+             {
+                 return c.playing                       ? "Stop Play first"
+                        : c.editor.HasPrefabConflicts() ? "Resolve prefab conflicts"
+                        : !c.editor.IsDirty()           ? "No changes"
+                                                        : "";
+             },
+             .execute = [this](C) { Save(); }});
+        commands.Register(
+            {.id = "reload",
+             .name = "Reload",
+             .scope = Scope::Main,
+             .shortcut = {},
+             .unavailable = idle,
+             .execute = [this](C c) { RequestOpen(c.main, file); }});
+        commands.Register(
+            {.id = "undo",
+             .name = "Undo",
+             .scope = Scope::Main,
+             .shortcut = {.key = KeyCode::Z, .ctrl = true},
+             .unavailable = [this, idle](C c) { return undo.empty() ? "Nothing to undo" : idle(c); },
+             .execute = [this](C) { Travel(undo, redo); }});
+        commands.Register(
+            {.id = "redo",
+             .name = "Redo",
+             .scope = Scope::Main,
+             .shortcut = {.key = KeyCode::Y, .ctrl = true},
+             .unavailable = [this, idle](C c) { return redo.empty() ? "Nothing to redo" : idle(c); },
+             .execute = [this](C) { Travel(redo, undo); }});
+        commands.Register(
+            {.id = "play",
+             .name = "Play",
+             .scope = Scope::AnyWindow,
+             .shortcut = {.key = KeyCode::F5},
+             .unavailable = launch,
+             .execute = host(Action::Play)});
+        commands.Register(
+            {.id = "pause",
+             .name = "Pause / Resume",
+             .scope = Scope::AnyWindow,
+             .shortcut = {.key = KeyCode::F6},
+             .unavailable = controls,
+             .execute = host(Action::Pause)});
+        commands.Register(
+            {.id = "step",
+             .name = "Step",
+             .scope = Scope::AnyWindow,
+             .shortcut = {.key = KeyCode::F7},
+             .unavailable = [controls](C c) { return c.playing && !c.paused ? "Pause first" : controls(c); },
+             .execute = host(Action::Step)});
+        commands.Register(
+            {.id = "stop",
+             .name = "Stop",
+             .scope = Scope::AnyWindow,
+             .shortcut = {.key = KeyCode::F8},
+             .unavailable = [](C c) { return c.playing || c.editor.external_player ? "" : "Nothing running"; },
+             .execute = host(Action::Stop)});
+        commands.Register(
+            {.id = "run-player",
+             .name = "Run player",
+             .scope = Scope::Main,
+             .shortcut = {},
+             .unavailable = launch,
+             .execute = host(Action::RunPlayer)});
+        commands.Register(
+            {.id = "reset-layout",
+             .name = "Reset layout",
+             .scope = Scope::Main,
+             .shortcut = {},
+             .unavailable = {},
+             .execute = [this](C c) { views.Reset(c.main, c.playing); }});
+#ifdef KEKE_HOT_RELOAD
+        commands.Register(
+            {.id = "cancel-replay",
+             .name = "Cancel replay",
+             .scope = Scope::Main,
+             .shortcut = {},
+             .unavailable = [](C c)
+             { return c.editor.reload_state == ReloadState::Replaying ? "" : "No replay in progress"; },
+             .execute = host(Action::CancelReplay)});
+        commands.Register(
+            {.id = "reload-code",
+             .name = "Reload C++",
+             .scope = Scope::Main,
+             .shortcut = {},
+             .unavailable =
+                 [](C c)
+             {
+                 return c.editor.external_player                     ? "Player is running"
+                        : c.editor.HasPrefabConflicts()              ? "Resolve prefab conflicts"
+                        : c.editor.reload_state != ReloadState::Idle ? "Reload already pending"
+                                                                     : "";
+             },
+             .execute = host(Action::ReloadCode)});
+#endif
+        commands.Register(
+            {.id = "close",
+             .name = "Close",
+             .scope = Scope::Main,
+             .shortcut = {.key = KeyCode::Q, .ctrl = true},
+             .unavailable = {},
+             .execute = [this](C c)
+             {
+                 if (c.editor.RequestClose(c.main)) views.commands.action = Action::Close;
+             }});
+        commands.Register(
+            {.id = "add-view",
+             .name = "Add Viewport",
+             .scope = Scope::Main,
+             .shortcut = {},
+             .unavailable = {},
+             .execute = [this](C c) { views.Add(c.main); }});
+        commands.Register(
+            {.id = "new-window",
+             .name = "New Game Window",
+             .scope = Scope::Main,
+             .shortcut = {},
+             .unavailable = [this](C) { return views.Native() ? "" : "Native windows unavailable"; },
+             .execute =
+                 [this](C c)
+             {
+                 views.OpenWindow();
+                 c.main.Focus(0);
+             }});
+        commands.Register(
+            {.id = "close-view",
+             .name = "Close viewport",
+             .scope = Scope::View,
+             .shortcut = {},
+             .unavailable = [this](C) { return views.items.size() > 1 ? "" : "Keep one viewport"; },
+             .execute = [this](C c) { views.Target(c.view)->close = true; }});
+        auto move_host = [this](C c)
+        {
+            views.Target(c.view)->move_host = true;
+        };
+        commands.Register(
+            {.id = "detach",
+             .name = "Detach",
+             .scope = Scope::View,
+             .shortcut = {},
+             .unavailable = [this](C c)
+             { return !views.Native() ? "Native windows unavailable"
+                      : c.detached    ? "Already detached"
+                                      : ""; },
+             .execute = move_host});
+        commands.Register(
+            {.id = "reattach",
+             .name = "Reattach",
+             .scope = Scope::View,
+             .shortcut = {},
+             .unavailable = [](C c) { return c.detached ? "" : "Use a detached viewport"; },
+             .execute = move_host});
+    }
+
+    void Toolbar(const CommandContext& command_context, float height, const Status& status)
+    {
+        auto& ui = command_context.main;
+        auto& editor = command_context.editor;
+        const auto playing = command_context.playing;
+        auto& commands = views.commands;
+        const auto button = [&](std::string_view id, std::string_view label = {})
+        {
+            ui.SameLine();
+            commands.Button(ui, command_context, id, label);
+        };
         ui.BeginWindow(
             "##toolbar",
             {.position = {},
@@ -1233,110 +1438,55 @@ struct Editor::State
              .fixed = true,
              .title = false,
              .save = false});
-        ui.Text("KEKE", ui.Get(kiki::style::Heading));
-        ui.SameLine();
-        bool shortcuts = views.Shortcuts(ui) == &ui && !move && !pending && dragged.empty() && dragging_asset.empty() &&
-                         !ui.HasModal() && !ui.WantsText() && !ui.IsActive();
-        bool running = playing || external;
-        bool controls = playing;
-#ifdef KEKE_HOT_RELOAD
-        controls &= editor.reload_state != Editor::ReloadState::Replaying;
-#endif
         ui.BeginDisabled(move.has_value());
-        bool ctrl = shortcuts && (ui.KeyDown(KeyCode::LeftCtrl) || ui.KeyDown(KeyCode::RightCtrl));
-        if (Button(ui, "Save", !playing && !review && is_dirty) ||
-            (!playing && !review && ctrl && ui.KeyPressed(KeyCode::S)))
-        {
-            Save();
-        }
-        ui.SameLine();
-        if (Button(ui, "Reload", !playing))
-        {
-            RequestOpen(ui, file);
-        }
-        ui.SameLine();
-        if (Button(ui, "Undo", !playing && !undo.empty()) || (!playing && ctrl && ui.KeyPressed(KeyCode::Z)))
-        {
-            Travel(undo, redo);
-        }
-        ui.SameLine();
-        if (Button(ui, "Redo", !playing && !redo.empty()) || (!playing && ctrl && ui.KeyPressed(KeyCode::Y)))
-        {
-            Travel(redo, undo);
-        }
-        ui.SameLine();
+        commands.Menu(command_context);
+        button("save");
+        button("reload");
+        button("undo");
+        button("redo");
         {
             kiki::Style accent;
             accent.Set(kiki::style::Field, ui.Get(kiki::style::Accent));
             auto local = ui.WithStyle(accent);
-            if (Button(ui, "Play", !running && !review) ||
-                (!running && !review && shortcuts && ui.KeyPressed(KeyCode::F5)))
-            {
-                action = Action::Play;
-            }
+            button("play");
         }
-        ui.SameLine();
-        if (Button(ui, paused ? "Resume" : "Pause", controls) || (controls && shortcuts && ui.KeyPressed(KeyCode::F6)))
-        {
-            action = Action::Pause;
-        }
-        ui.SameLine();
-        if (Button(ui, "Step", controls && paused) || (controls && paused && shortcuts && ui.KeyPressed(KeyCode::F7)))
-        {
-            action = Action::Step;
-        }
-        ui.SameLine();
-        if (Button(ui, "Stop", running) || (running && shortcuts && ui.KeyPressed(KeyCode::F8))) action = Action::Stop;
-        ui.SameLine();
-        if (Button(ui, "Run player", !running && !review)) action = Action::RunPlayer;
-        ui.SameLine();
-        if (ui.Button("Reset layout")) views.Reset(ui, playing);
+        button("pause", command_context.paused ? "Resume" : "Pause");
+        button("step");
+        button("stop");
+        button("run-player");
+        button("reset-layout");
 #ifdef KEKE_HOT_RELOAD
-        ui.SameLine();
         using State = Editor::ReloadState;
         if (editor.reload_state == State::Replaying)
         {
-            if (ui.Button("Cancel")) action = Action::CancelReplay;
+            button("cancel-replay", "Cancel");
             ui.SameLine();
             ui.Text(editor.replay_progress, ui.Get(kiki::style::Emphasis));
         }
         else if (editor.reload_state != State::Idle)
         {
+            ui.SameLine();
             ui.Text(
                 editor.reload_state == State::Pending ? "Reload pending" : "Building C++...",
                 ui.Get(kiki::style::Emphasis));
         }
         else
         {
-            if (Button(ui, "Reload C++", !external && !review)) action = Action::ReloadCode;
+            button("reload-code");
             ui.SameLine();
             if (ui.Button(editor.replay ? "Replay" : "Restart")) ui.OpenModal(policy);
         }
 #endif
-        ui.SameLine();
-        if (ui.Button("Close") || (ctrl && ui.KeyPressed(KeyCode::Q)))
-        {
-            if (is_dirty)
-            {
-                ui.OpenModal(close);
-            }
-            else
-            {
-                action = Action::Close;
-            }
-        }
+        button("close");
         const bool wrap = views.Native() && ui.Size().x() < 1000 * ui.Scale();
         if (!wrap) ui.SameLine();
-        if (ui.Button("Add Viewport")) views.Add(ui);
+        commands.Button(ui, command_context, "add-view");
         if (wrap) ui.SameLine();
         ui.EndDisabled();
-        if (action == Action::Play || action == Action::RunPlayer)
-        {
-            RefreshAssets(EditorAssets::Trigger::Launch);
-            if (!assets.Issue().empty()) action = Action::None;
-        }
-        if (action != Action::None) ui.Focus(0);
-        views.WindowControls(ui);
+        views.WindowControls(command_context);
+        const bool is_dirty = editor.IsDirty();
+        const bool external = editor.external_player;
+        const bool paused = command_context.paused;
         ui.Text((is_dirty ? "* " : "") + scene.name, ui.Get(kiki::style::Heading));
         ui.SameLine();
         ui.Text(
@@ -1354,12 +1504,12 @@ struct Editor::State
             playing || (!failed && !status.message.empty()) ? status.message : message,
             ui.Get(failed ? kiki::style::Invalid : kiki::style::Quote));
         ui.EndWindow();
-        return action;
     }
 
-    Action Modals(Ui& ui, Action action)
+    Action Modals(const CommandContext& command_context, Action action)
     {
-        views.ReattachModal(ui);
+        auto& ui = command_context.main;
+        views.ReattachModal(command_context);
         if (ui.BeginModal(discard))
         {
             ui.Text("Open " + next_file.filename().string() + "?");
@@ -1457,6 +1607,27 @@ bool Editor::RequestClose(kiki::Context& ui)
     if (!IsDirty()) return true;
     ui.OpenModal(close);
     return false;
+}
+
+void Editor::RegisterCommand(EditorCommand command)
+{
+    if (!command.execute) throw std::invalid_argument("Command handler is required");
+    command.execute = [this, run = std::move(command.execute)](const CommandContext& c)
+    {
+        try
+        {
+            run(c);
+        }
+        catch (const std::exception& e)
+        {
+            state_->Notify(e.what(), true);
+        }
+        catch (...)
+        {
+            state_->Notify("Extension command failed", true);
+        }
+    };
+    state_->views.commands.Register(std::move(command));
 }
 
 void Editor::RegisterPanel(std::string title, Panel draw)
@@ -1572,7 +1743,7 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
         ui.LineHeight() * (framebuffer.x() < 800 * ui.Scale() ? 3.f : 2.f) + 2 * ui.Pixels(kiki::style::WindowPadding);
     const auto before = Version();
     const auto assets_before = AssetVersion();
-    if (state.views.Shortcuts(ui) != &ui || ui.MouseClicked(kiki::ButtonId::Left)) state.dragging_asset.clear();
+    if (state.views.Focused(ui) != &ui || ui.MouseClicked(kiki::ButtonId::Left)) state.dragging_asset.clear();
     const bool primary = state.views.MainDrawable();
 #ifdef KEKE_HOT_RELOAD
     if (primary && offer_restart && !ui.HasModal())
@@ -1581,36 +1752,36 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
         ui.OpenModal(policy);
     }
 #endif
-    auto action = primary ? state.Toolbar(ui, toolbar, playing, paused, IsDirty(), status, *this) : Action::None;
-    auto* keys = state.views.Shortcuts(ui);
-    if (keys && keys != &ui && !keys->IsActive() && !keys->WantsText() && action == Action::None && !state.move &&
-        !state.pending && !state.review)
+    auto* keys = state.views.Focused(ui);
+    CommandContext context{.editor = *this, .main = ui, .playing = playing, .paused = paused};
+    uint64_t used{};
+    for (auto& view : state.views.items)
     {
-        if (keys->KeyPressed(KeyCode::F5) && !playing && !external_player)
+        if (&view.Ui(ui) == keys && !view.close && (view.window || view.Visible()) &&
+            (!context.view || view.used > used))
         {
-            state.RefreshAssets(EditorAssets::Trigger::Launch);
-            if (state.assets.Issue().empty()) action = Action::Play;
+            context.view = view.number;
+            context.detached = view.window != nullptr;
+            used = view.used;
         }
-#ifdef KEKE_HOT_RELOAD
-        else if (reload_state == ReloadState::Replaying)
-        {
-            if (keys->KeyPressed(KeyCode::F8)) action = Action::Stop;
-        }
-#endif
-        else if (keys->KeyPressed(KeyCode::F6) && playing)
-        {
-            action = Action::Pause;
-        }
-        else if (keys->KeyPressed(KeyCode::F7) && playing && paused)
-        {
-            action = Action::Step;
-        }
-        else if (keys->KeyPressed(KeyCode::F8) && (playing || external_player))
-        {
-            action = Action::Stop;
-        }
-        if (action != Action::None) keys->Focus(0);
     }
+    auto& commands = state.views.commands;
+    // Kiki handles Tab traversal in BeginFrame, before we see the characters typed into the previous field.
+    const bool leaving_text = keys == &ui && state.editing_text && ui.KeyPressed(KeyCode::Tab);
+    commands.Begin(
+        context,
+        leaving_text ? nullptr : keys,
+        state.move || state.pending || !state.dragged.empty() || !state.dragging_asset.empty());
+    auto main_context = context;
+    if (main_context.detached)
+    {
+        main_context.view = 0;
+        main_context.detached = false;
+    }
+    if (primary) state.Toolbar(main_context, toolbar, status);
+    auto action = commands.action;
+    if (action != Action::None && keys) keys->Focus(0);
+    if (ui.HasModal() || commands.Captured()) keys = nullptr;
     kiki::Rect body{.position = {0, toolbar}, .size = {framebuffer.x(), std::max(1.f, framebuffer.y() - toolbar)}};
     state.views.Begin(ui, (playing && action != Action::Stop) || action == Action::Play);
     if (primary)
@@ -1618,9 +1789,10 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
         state.workspace.Draw(
             ui,
             body,
-            [&](std::string_view panel) { state.DrawPanel(ui, panel, playing, status, frame, dropped_ticks); });
+            [&](std::string_view panel)
+            { state.DrawPanel(main_context, ui, panel, playing, status, frame, dropped_ticks); });
     }
-    state.views.DrawWindows(ui);
+    state.views.DrawWindows(context);
     state.views.Resolve(ui);
     if (state.views.Changed())
     {
@@ -1696,7 +1868,7 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
     if (state.redraw) state.Try([&] { state.Rebuild(); });
     state.redraw = false;
     if (state.pending && !state.move && !ui.IsActive() && !ui.WantsText()) state.Try([&] { state.Commit(); });
-    if (primary) action = state.Modals(ui, action);
+    if (primary) action = state.Modals(main_context, action);
 #ifdef KEKE_HOT_RELOAD
     if (primary && ui.BeginModal(policy))
     {
@@ -1732,6 +1904,7 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
         ui.EndModal();
     }
 #endif
+    state.editing_text = ui.WantsText();
     if ((state.review || ui.HasModal()) && (action == Action::Play || action == Action::RunPlayer)) return Action::None;
     return action;
 }

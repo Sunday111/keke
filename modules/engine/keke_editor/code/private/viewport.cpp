@@ -54,8 +54,11 @@ void Viewport::Resize(Size size)
     size_ = size;
 }
 
-void Viewport::Layout(kiki::Context& ui, bool can_close)
+void Viewport::Layout(kiki::Context& ui, CommandContext context)
 {
+    auto& views = context.editor.Views();
+    context.view = number;
+    context.detached = window != nullptr;
     auto requested = override_ ? override_ : fixed_;
     const auto original = requested;
     const bool was_game = GameView();
@@ -75,16 +78,16 @@ void Viewport::Layout(kiki::Context& ui, bool can_close)
     ui.SameLine();
     mode("Game", true);
     if (was_game != GameView()) camera.CancelDrag();
-    if (can_close)
+    if (views.items.size() > 1)
     {
         ui.SameLine();
-        close = ui.Button("X");
+        views.commands.Button(ui, context, "close-view", "X");
     }
     const bool native = gpu_ && gpu_->GetApplication().CanOpenWindows();
     if (native)
     {
         if (ui.Available().x() >= 225 * ui.Scale()) ui.SameLine();
-        if (ui.Button(window ? "Reattach" : "Detach")) move_host = true;
+        views.commands.Button(ui, context, window ? "reattach" : "detach");
     }
     if (!native || ui.Available().x() >= 390 * ui.Scale()) ui.SameLine();
     if (ui.Button("Fit")) requested.reset();
@@ -656,14 +659,11 @@ void Viewports::BetweenFrames()
     }
 }
 
-void Viewports::WindowControls(kiki::Context& ui)
+void Viewports::WindowControls(const CommandContext& context)
 {
+    auto& ui = context.main;
     if (!app_ || !app_->CanOpenWindows()) return;
-    if (ui.Button("New Game Window"))
-    {
-        open_ = true;
-        ui.Focus(0);
-    }
+    commands.Button(ui, context, "new-window");
     ui.SameLine();
     if (std::ranges::any_of(items, [](const auto& view) { return view.window != nullptr; }))
     {
@@ -679,15 +679,19 @@ void Viewports::WindowControls(kiki::Context& ui)
     }
 }
 
-void Viewports::ReattachModal(kiki::Context& ui)
+void Viewports::ReattachModal(CommandContext context)
 {
+    auto& ui = context.main;
     if (ui.BeginModal(reattach))
     {
         for (auto& view : items)
         {
-            if (view.window && ui.Button(view.id))
+            if (!view.window) continue;
+            context.view = view.number;
+            context.detached = true;
+            commands.Button(ui, context, "reattach", view.id);
+            if (view.move_host)
             {
-                view.move_host = true;
                 ui.CloseModal();
                 break;
             }
@@ -697,8 +701,9 @@ void Viewports::ReattachModal(kiki::Context& ui)
     }
 }
 
-void Viewports::DrawWindows(kiki::Context& main)
+void Viewports::DrawWindows(const CommandContext& context)
 {
+    auto& main = context.main;
     for (auto& view : items)
     {
         if (!view.window || !view.window->Drawable()) continue;
@@ -712,7 +717,7 @@ void Viewports::DrawWindows(kiki::Context& main)
             {.position = {}, .size = ui.Size(), .minimum = {}, .fixed = true, .title = false, .save = false});
         ui.BeginDisabled(main.HasModal());
         const bool opening = view.direct && !view.size_.Min();
-        view.Layout(ui, items.size() > 1);
+        view.Layout(ui, context);
         if (opening && !view.close)
         {
             if (view.Visible())
@@ -732,9 +737,13 @@ void Viewports::DrawWindows(kiki::Context& main)
     }
 }
 
-kiki::Context* Viewports::Shortcuts(kiki::Context& main)
+Viewport* Viewports::Target(unsigned number)
 {
-    if (main.HasModal()) return nullptr;
+    auto it = std::ranges::find(items, number, &Viewport::number);
+    return it == items.end() ? nullptr : &*it;
+}
+kiki::Context* Viewports::Focused(kiki::Context& main)
+{
     if (!app_ || !app_->CanOpenWindows()) return &main;
     for (auto& view : items)
     {

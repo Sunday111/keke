@@ -409,6 +409,21 @@ void TestReplay()
         update(2s);
         update(17ms);
         Check(host.tick_ == 8 && host.history_.Run()->samples.back().delta == V2{}, "Motion across rejected freeze");
+        ui.Keyboard(kiki::Key::D, true);
+        update(17ms);
+        Check(host.history_.Run()->samples.back().Down(Key::D), "Movement before replay");
+        host.Freeze(engine, std::make_shared<int>(0), [] { return std::make_unique<MovingModule>(3); });
+        for (auto ch : std::u32string_view(U":cancel-replay")) ui.Character(ch);
+        d.editor.reload_state = Editor::ReloadState::Replaying;
+        ui.Keyboard(kiki::Key::Enter, true);
+        ui.Keyboard(kiki::Key::Enter, false);
+        update(1s);
+        Check(views.commands.action == Action::CancelReplay, "Missing replay cancel command");
+        host.replay_.reset();
+        d.editor.reload_state = Editor::ReloadState::Idle;
+        update(1s);
+        update(17ms);
+        Check(!host.history_.Run()->samples.back().Down(Key::D), "Replay command retained held movement");
         host.Freeze(engine, std::make_shared<int>(0), [] { return std::make_unique<MovingModule>(3); });
         ui.Move(views.items.front().canvas.position + views.items.front().canvas.size * .5f);
         ui.Mouse(kiki::ButtonId::Left, true);
@@ -595,6 +610,41 @@ void TestHistory(bool several)
         history.Run()->samples.empty() && host.tick_ == 0 &&
             history.Run()->scene.objects.front().position == draft.objects.front().position,
         "Restart retained history");
+    if (!several)
+    {
+        ui.Keyboard(kiki::Key::D, true);
+        update(20ms);
+        Check(history.Run()->samples.back().Down(Key::D), "Expected movement");
+        ui.Mouse(kiki::ButtonId::Left, true);
+        update(5ms);
+        ui.Mouse(kiki::ButtonId::Left, false);
+        ui.Character(':');
+        update(20ms);
+        ui.Keyboard(kiki::Key::Escape, true);
+        update(20ms);
+        ui.Keyboard(kiki::Key::Escape, false);
+        update(9ms);
+        const auto& resumed = history.Run()->samples.back();
+        Check(host.tick_ == 2 && resumed.Pressed(Key::Mouse), "Command lost pending click or fractional time");
+        Check(resumed.Released(Key::D) && !resumed.Down(Key::D), "Held movement leaked out of command mode");
+        ui.Keyboard(kiki::Key::D, false);
+        ui.Keyboard(kiki::Key::D, true);
+        update(20ms);
+        Check(history.Run()->samples.back().Down(Key::D), "Fresh movement lost on dismissal");
+        bool invoked{};
+        d.editor.RegisterCommand(
+            {.id = "test",
+             .name = "Test",
+             .shortcut = {.key = kiki::Key::W},
+             .execute = [&](const CommandContext&) { invoked = true; }});
+        ui.Keyboard(kiki::Key::W, true);
+        const auto before = host.tick_;
+        update(17ms);
+        const auto& sample = history.Run()->samples.back();
+        Check(
+            invoked && host.tick_ == before + 1 && sample.Released(Key::D) && !sample.Pressed(Key::W),
+            "Shortcut interrupted the clock or leaked input");
+    }
     host.EndPlay();
     Check(!history.Run(), "Stop retained history");
     history = PlayHistory(2);
@@ -611,6 +661,237 @@ void TestHistory(bool several)
     Check(!history.Run() && !history.Unavailable().empty() && host.tick_ == 1, "Allocation failure stopped game");
 }
 #endif
+
+void TestCommands()
+{
+    using K = kiki::Key;
+    Driver d;
+    auto& ui = d.ui;
+    auto type = [&](std::string_view value)
+    {
+        for (auto ch : value) ui.Character(static_cast<char32_t>(ch));
+    };
+    auto tap = [&](K key)
+    {
+        ui.Keyboard(key, true);
+        ui.Keyboard(key, false);
+    };
+    d.Draw();
+    tap(K::Semicolon);
+    d.Draw();
+    Check(!ui.HasModal(), "Physical punctuation opened commands");
+    tap(K::Period);
+    type(":play");
+    tap(K::Enter);
+    Check(d.Draw() == Action::Play && !ui.HasModal(), "Typed command lost same-frame text");
+    Check(d.Click("Step", true, true) == Action::Step, "Step button");
+    tap(K::F7);
+    Check(d.Draw(true, true) == Action::Step, "Step shortcut");
+    type(":st");
+    tap(K::Tab);
+    d.Draw(true, true);
+    Check(ui.HasModal(), "Completion dismissed the menu");
+    tap(K::Enter);
+    Check(d.Draw(true, true) == Action::Step && !ui.HasModal(), "Completion failed");
+    type(":st");
+    tap(K::DownArrow);
+    tap(K::Enter);
+    Check(d.Draw(true, true) == Action::Stop, "Arrow selection");
+    type(":step");
+    tap(K::Enter);
+    Check(d.Draw(true) == Action::None && ui.HasModal(), "Unpaused Step");
+    (void)d.At("Pause first");
+    tap(K::Escape);
+    d.Draw(true);
+    Check(!ui.HasModal() && !ui.WantsKeyboard(), "Escape retained command focus");
+    d.editor.external_player = true;
+    type(":play");
+    tap(K::Enter);
+    Check(d.Draw() == Action::None && ui.HasModal(), "External player bypass");
+    tap(K::Escape);
+    d.Draw();
+    d.editor.external_player = false;
+    d.Click(": Commands");
+    type("reload-code");
+    tap(K::Enter);
+#ifdef KEKE_HOT_RELOAD
+    Check(d.Draw() == Action::ReloadCode, "Missing reload command");
+    d.editor.reload_state = Editor::ReloadState::Replaying;
+    type(":step");
+    tap(K::Enter);
+    Check(d.Draw(true, true) == Action::None && ui.HasModal(), "Replay accepted Step");
+    d.editor.reload_state = Editor::ReloadState::Idle;
+#else
+    Check(d.Draw() == Action::None && ui.HasModal(), "Reload without LLVM");
+    (void)d.At("No matching command");
+#endif
+    tap(K::Escape);
+    d.Draw();
+    d.Click("+ Root");
+    Check(d.editor.IsDirty(), "Expected an undoable edit");
+    d.Click(": Commands");
+    d.Draw();  // Allow the popup to resize after the previous query.
+    d.Click("Previous");
+    d.Click(":undo  Undo  Ctrl+Z");
+    Check(!d.editor.IsDirty() && !ui.HasModal(), "Mouse command paging");
+    d.Click("+ Root");
+    for (auto command : {":close", ":reload"})
+    {
+        type(command);
+        tap(K::Enter);
+        Check(d.Draw() == Action::None && ui.HasModal(), "Enter dismissed the unsaved changes prompt");
+        d.Draw();
+        (void)d.At("Discard");
+        d.Click("Cancel");
+        Check(d.editor.IsDirty() && !ui.HasModal(), "Lost the dirty draft");
+    }
+    bool plain = false;
+    d.editor.RegisterCommand(
+        {.id = "test.plain",
+         .name = "Plain S",
+         .shortcut = {.key = K::S},
+         .execute = [&plain](const CommandContext&) { plain = true; }});
+    ui.Keyboard(K::LeftCtrl, true);
+    tap(K::S);
+    ui.Keyboard(K::LeftCtrl, false);
+    d.Draw();
+    Check(!plain && !d.editor.IsDirty(), "Quick Ctrl+S dispatched plain S");
+    tap(K::S);
+    d.Draw();
+    Check(plain, "Missing plain shortcut");
+    d.Click("+ Root");
+    type(":st");
+    d.Draw();
+    tap(K::Backspace);
+    type("ave");
+    tap(K::Enter);
+    d.Draw();
+    Check(!d.editor.IsDirty() && !ui.HasModal(), "Out-of-order command edit");
+    Driver keyboard;
+    keyboard.Draw();
+    keyboard.ui.Keyboard(K::Tab, true);
+    keyboard.Draw();
+    keyboard.ui.Keyboard(K::Tab, false);
+    const auto previous = keyboard.ui.FocusedId();
+    keyboard.ui.Character(':');
+    keyboard.Draw();
+    keyboard.ui.Keyboard(K::Escape, true);
+    keyboard.Draw();
+    keyboard.Draw();
+    Check(previous && previous == keyboard.ui.FocusedId(), "Lost control focus after Escape");
+    keyboard.ui.Keyboard(K::Escape, false);
+    bool invoked = false;
+    keyboard.editor.RegisterCommand(
+        {.id = "sample", .name = "Sample", .execute = [&](const CommandContext&) { invoked = true; }});
+    for (auto ch : std::u32string_view(U":sample")) keyboard.ui.Character(ch);
+    keyboard.ui.Keyboard(K::Enter, true);
+    keyboard.Draw();
+    keyboard.ui.Keyboard(K::Enter, false);
+    keyboard.Draw();
+    Check(invoked && previous == keyboard.ui.FocusedId(), "Lost control focus after command");
+    keyboard.Draw(true, true);
+    keyboard.ui.Keyboard(K::Tab, true);
+    keyboard.Draw(true, true);
+    keyboard.ui.Keyboard(K::Tab, false);
+    auto paused_focus = keyboard.ui.FocusedId();
+    for (auto ch : std::u32string_view(U":step")) keyboard.ui.Character(ch);
+    keyboard.ui.Keyboard(K::Enter, true);
+    Check(keyboard.Draw(true, true) == Action::Step, "Step lost on submission");
+    keyboard.ui.Keyboard(K::Enter, false);
+    keyboard.Draw(true, true);
+    Check(paused_focus && paused_focus == keyboard.ui.FocusedId(), "Step dropped toolbar focus");
+    for (auto key : {K::Enter, K::Space})
+    {
+        Driver cancel;
+        cancel.Draw();
+        cancel.ui.Keyboard(K::Tab, true);
+        cancel.Draw();
+        cancel.ui.Keyboard(K::Tab, false);
+        cancel.ui.Character(':');
+        cancel.Draw();
+        cancel.ui.Keyboard(key, true);
+        cancel.ui.Keyboard(K::Escape, true);
+        cancel.Draw();
+        Check(!cancel.ui.HasModal(), "Cancellation activated the command menu");
+    }
+    Driver traversal;
+    traversal.Draw();
+    traversal.ui.Keyboard(K::Tab, true);
+    traversal.ui.Keyboard(K::Tab, false);
+    for (auto ch : std::u32string_view(U":close")) traversal.ui.Character(ch);
+    traversal.ui.Keyboard(K::Enter, true);
+    Check(traversal.Draw() == Action::None, "Tab traversal dispatched a command");
+    d.Click("+ Root");
+    type(":sa");
+    tap(K::Tab);
+    tap(K::Enter);
+    d.Draw();
+    Check(!d.editor.IsDirty() && !ui.HasModal() && !ui.FocusedId(), "Completion restored the Tab destination");
+    Driver mouse;
+    mouse.Draw();
+    for (auto ch : std::u32string_view(U":st")) mouse.ui.Character(ch);
+    mouse.Draw();
+    mouse.Click(":stop  Stop  F8");
+    mouse.ui.Move({0, 0});
+    mouse.Draw();
+    Check(mouse.ui.HasModal(), "Unavailable row closed the command prompt");
+    (void)mouse.At("Nothing running");
+    Driver text;
+    text.Click("Search");
+    Check(text.ui.WantsText(), "Search focus");
+    text.ui.Character(':');
+    text.Draw();
+    Check(!text.ui.HasModal() && text.ui.WantsText(), "Search colon opened commands");
+    for (auto ch : std::u32string_view(U":close")) text.ui.Character(ch);
+    text.ui.Keyboard(K::Tab, true);
+    text.ui.Keyboard(K::Tab, false);
+    text.ui.Keyboard(K::Enter, true);
+    Check(text.Draw() == Action::None && !text.ui.HasModal(), "Tab handed a text field's input to commands");
+    std::weak_ptr<int> owner;
+    {
+        Driver plugin;
+        auto alive = std::make_shared<int>(0);
+        owner = alive;
+        EditorCommand command{
+            .id = "sample.view",
+            .name = "Inspect view",
+            .scope = CommandScope::View,
+            .execute = [alive](const CommandContext& c) { *alive += static_cast<int>(c.view); }};
+        plugin.editor.RegisterCommand(command);
+        bool rejected = false;
+        try
+        {
+            plugin.editor.RegisterCommand(command);
+        }
+        catch (const std::invalid_argument&)
+        {
+            rejected = true;
+        }
+        Check(rejected, "Duplicate command");
+        plugin.Draw();
+        auto run = [&]
+        {
+            for (auto ch : std::string_view(":sample.view")) plugin.ui.Character(static_cast<char32_t>(ch));
+            plugin.Draw();
+        };
+        auto enter = [&]
+        {
+            plugin.ui.Keyboard(K::Enter, true);
+            plugin.ui.Keyboard(K::Enter, false);
+            plugin.Draw();
+        };
+        run();
+        enter();
+        Check(*alive == 1, "Wrong target");
+        plugin.Click("Add Viewport");
+        plugin.Draw();
+        run();
+        plugin.editor.Views().items.back().close = true;
+        enter();
+        Check(*alive == 1 && !plugin.ui.HasModal(), "Command redirected after close");
+    }
+    Check(owner.expired(), "Command outlived the editor");
+}
 
 void TestPointer()
 {
@@ -847,6 +1128,7 @@ void Test()
 {
     TestCamera();
     TestPointer();
+    TestCommands();
     TestViews();
     TestViewport();
 #ifdef KEKE_HOT_RELOAD

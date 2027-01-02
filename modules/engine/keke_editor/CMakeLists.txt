@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.29)
 include(set_compiler_options)
 set(module_source_files
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/commands.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/commands.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/editor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/editor_application.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/editor_assets.hpp
@@ -17,6 +19,7 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/scene_camera.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/viewport.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/viewport.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/keke_editor/command.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/keke_editor/editor.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/public/keke_editor/extension.hpp)
 add_library(keke_editor STATIC ${module_source_files})

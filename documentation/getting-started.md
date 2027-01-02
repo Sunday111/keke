@@ -112,6 +112,30 @@ Open **Diagnostics** beside **Profiler** in the bottom dock for klvk CPU recordi
 
 See [example games](examples.md) for controls, editor styles and custom panels.
 
+## Editor commands
+
+Type `:` in the focused window or click **: Commands** on the main toolbar. Try `:play`, `:pause` and then `:step`. Type the start of a command, use ↑ or ↓ to select a match and Tab to complete it. Press Enter to run it or Escape to cancel. The selected row explains why an unavailable command cannot run. Text fields keep punctuation. Release and press held movement keys again after dismissal.
+
+| Where | Commands |
+| --- | --- |
+| Either window | `:play` (F5), `:pause` (F6, also resumes), `:step` (F7 while paused), `:stop` (F8) |
+| Main window | `:save` (Ctrl+S), `:reload` (scene), `:undo` (Ctrl+Z), `:redo` (Ctrl+Y), `:close` (Ctrl+Q), `:run-player` |
+| Main window with gameplay reload enabled | `:reload-code`, `:cancel-replay` |
+| Main layout | `:add-view`, `:new-window`, `:reset-layout` |
+| Most recently used visible view in the focused window | `:detach`, `:reattach`, `:close-view` |
+
+An editor extension can register commands during `EditorExtension::Configure`. Use a unique lowercase ID with letters, digits, dots, hyphens or underscores. The editor owns the callbacks for its lifetime. An optional `unavailable` callback returns an empty string when enabled or an explanation otherwise. Treat its context as borrowed and keep availability checks free of side effects.
+
+```cpp
+editor.RegisterCommand({
+    .id = "tools.clear-selection",
+    .name = "Clear selection",
+    .execute = [](const keke::CommandContext& context) { context.editor.Select({}); },
+});
+```
+
+The default scope is `CommandScope::Main`. Use `AnyWindow` for shared actions or `View` for commands requiring a live target in `context.view`. Optional default shortcuts accept a letter or function key with or without Ctrl.
+
 ## Choose a renderer
 
 Use **Project Settings** → **Rendering** to inspect the current device and save a project preference. See [graphics settings and recovery](visuals.md#graphics-settings) for backend selection, feature policies and restart options.
