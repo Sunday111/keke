@@ -28,6 +28,7 @@ protected:
     void Start(const Scene&, const GameFactory& factory);
     void ResetGame(const Scene& scene, std::unique_ptr<Game> game);
     void ResetInput();
+    void ReleaseInput();
     [[nodiscard]] std::uint64_t DroppedTicks() const { return ticks_.DroppedTicks(); }
     std::unique_ptr<Renderer> renderer_;
     const Input& SampleInput(kiki::Rect canvas, const kiki::ImageRegion* region = nullptr);

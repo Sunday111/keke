@@ -141,6 +141,15 @@ void Application::Open(const std::filesystem::path& path)
     GetWindow().SetTitle(scene.name.c_str());
     Start(scene, host_.factory);
 }
+void Application::ReleaseInput()
+{
+    // A click accepted by a Game image still belongs to this session until the next tick.
+    auto& input = ticks_.Pending();
+    const bool click = input.Pressed(Key::Mouse);
+    ticks_.LoseFocus();
+    input.pressed[static_cast<size_t>(Key::Mouse)] = click;
+    last_cursor_.reset();
+}
 void Application::ResetInput()
 {
     ticks_.Suspend();
