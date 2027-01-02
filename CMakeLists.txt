@@ -327,6 +327,9 @@ add_subdirectory(${YAE_keke_cli_SOURCES} yae_modules/modules/engine/keke_cli SYS
 set(YAE_keke_editor_SOURCES modules/engine/keke_editor)
 add_subdirectory(${YAE_keke_editor_SOURCES} yae_modules/modules/engine/keke_editor SYSTEM)
 
+set(YAE_keke_launcher_SOURCES modules/engine/keke_launcher)
+add_subdirectory(${YAE_keke_launcher_SOURCES} yae_modules/modules/engine/keke_launcher SYSTEM)
+
 set(YAE_keke_module_SOURCES modules/engine/keke_module)
 add_subdirectory(${YAE_keke_module_SOURCES} yae_modules/modules/engine/keke_module SYSTEM)
 
@@ -664,6 +667,9 @@ if(TARGET yae_reconcile_staging AND TARGET keke_cli)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_editor)
     add_dependencies(keke_editor yae_reconcile_staging)
+endif()
+if(TARGET yae_reconcile_staging AND TARGET keke_launcher)
+    add_dependencies(keke_launcher yae_reconcile_staging)
 endif()
 if(TARGET yae_reconcile_staging AND TARGET keke_module)
     add_dependencies(keke_module yae_reconcile_staging)

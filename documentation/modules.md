@@ -32,3 +32,13 @@ Declare `"requires": ["demo::Audio"]` on the consumer. The public header supplie
 Use the generated `keke_project.hpp` in the host entry point. Keep the engine alive throughout use of its host and sessions. Only services listed in the consumer's requirements are available in startup and session contexts. Run `python3 tools/test_modules.py` to check provider selection.
 
 The resolver checks configured target edges and recognised desktop libraries. It rejects unresolved CMake generator expressions in the selected graph. Mark any new device provider with explicit desktop modes. Library names alone cannot identify every third-party device implementation.
+
+## Development launcher
+
+Build `keke_launcher` and `keke_switchyard_example_player`. From the Keke checkout run
+
+```sh
+../build/bin/keke_launcher --game modules/games/switchyard/game.keke.json
+```
+
+The launcher runs the adjacent player for the manifest game and forwards the remaining arguments. The default scene is relative to the manifest. Explicit scene and snapshot paths are relative to the caller. A packaged player uses its external content without a manifest.
