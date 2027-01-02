@@ -3,6 +3,7 @@
 #include <keke_game/fixed_input.hpp>
 #include <keke_klvk/renderer.hpp>
 #include <keke_scene/visuals.hpp>
+#include <kiki/ui.hpp>
 #include <klvk/application.hpp>
 #include <klvk/events/event_manager.hpp>
 #include <optional>
@@ -23,13 +24,17 @@ protected:
     std::optional<std::string> initial_selection_;
     std::filesystem::path manifest_path_;
     virtual void Open(const std::filesystem::path& scene);
-    virtual void Update(V2 framebuffer);
+
     void Start(const Scene&, const GameFactory& factory);
     void ResetGame(const Scene& scene, std::unique_ptr<Game> game);
     void ResetInput();
     [[nodiscard]] std::uint64_t DroppedTicks() const { return ticks_.DroppedTicks(); }
     std::unique_ptr<Renderer> renderer_;
-    void Advance(V2 origin, V2 extent);
+    const Input& SampleInput(kiki::Rect canvas, const kiki::ImageRegion* region = nullptr);
+    void Advance();
+    void Step(const Input& input);
+    std::uint64_t tick_ = 0;
+    bool need_frame_ = true;
     GameHost host_;
     std::unique_ptr<Game> game_;
     std::uint64_t seed_ = 7;
@@ -44,6 +49,7 @@ private:
     std::filesystem::path scene_;
     FixedInput ticks_;
     klvk::events::EventSubscription focus_;
-    bool cursor_ready_ = false;
+    kiki::Rect mapping_{};
+    std::optional<V2> last_cursor_;
 };
 }  // namespace keke

@@ -21,6 +21,7 @@
 #include "editor_restart.hpp"
 #include "player_process.hpp"
 #include "rendering_panel.hpp"
+#include "viewport.hpp"
 namespace keke
 {
 namespace
@@ -187,6 +188,7 @@ private:
     void Open(const fs::path& source) override
     {
         editor_ = std::make_unique<Editor>(source, host_.context);
+        editor_->View().Attach(*this);
 #ifdef KEKE_HOT_RELOAD
         try
         {
@@ -289,8 +291,10 @@ private:
             error_ = ex.what();
         }
     }
-    void Update(V2 size) override
+    void Tick() override {}
+    void BeforeSwapchainRender() override
     {
+        const auto size = GetUi().Size();
 #ifdef KEKE_HOT_RELOAD
         UpdateReload();
 #endif
@@ -409,7 +413,7 @@ private:
                 ResetInput();
                 break;
             case Action::Step:
-                if (game_ && paused_) game_->Tick({});
+                if (game_ && paused_) Step({});
                 break;
             case Action::Stop:
                 child_.Stop();
@@ -428,22 +432,23 @@ private:
                     }
                     else
                     {
-                        Advance(editor.origin, editor.extent);
+                        SampleInput(editor.Canvas(), &editor.View().image);
+                        Advance();
                     }
                 }
-                Extract(*game_);
+                if (need_frame_)
+                {
+                    Extract(*game_);
+                    need_frame_ = false;
+                }
             }
             else
             {
                 Preview();
             }
-            if (game_ || preview_)
-            {
-                renderer_->Display(
-                    frame_,
-                    {.position = editor.origin, .size = editor.extent},
-                    game_ ? ViewTransform{} : editor.Camera(frame_));
-            }
+            editor.View()
+                .Render(*renderer_, game_ || preview_ ? &frame_ : nullptr, game_ != nullptr, game_ ? tick_ : 0);
+            if (!game_ && preview_) editor.DrawGizmos(GetUi(), frame_);
         }
         catch (const std::exception& e)
         {
@@ -451,6 +456,7 @@ private:
             error_ = e.what();
             preview_.reset();
             preview_version_ = editor.Version();
+            editor.View().Render(*renderer_, nullptr, false, 0);
         }
     }
     Restart& restart_;

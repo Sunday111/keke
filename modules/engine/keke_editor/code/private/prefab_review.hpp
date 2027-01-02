@@ -30,7 +30,8 @@ public:
              .minimum = {},
              .fixed = true,
              .title = false,
-             .save = false});
+             .save = false,
+             .reset = true});
         ui.Text(
             std::format("Prefab conflicts    {} / {}", choices_.size(), conflicts_.size()),
             ui.Get(kiki::style::Heading));
