@@ -1,12 +1,12 @@
 #include "viewport.hpp"
 
 #include <fstream>
-#include <iomanip>
+#include <klvk/events/event_listener.hpp>
+#include <klvk/events/window_events.hpp>
 #include <klvk/kiki/renderer.hpp>
 #include <limits>
 #include <nlohmann/json.hpp>
 #include <set>
-#include <sstream>
 
 namespace keke
 {
@@ -88,7 +88,7 @@ void Viewport::Layout(kiki::Context& ui, bool can_close)
     if (ui.Button("Fit")) requested.reset();
     ui.SameLine();
     if (ui.Button("720p")) requested = Size{1280, 720};
-    if (ui.Available().x() >= (native ? 175 : 265) * ui.Scale()) ui.SameLine();
+    if (ui.Available().x() >= (native ? 175.f : 265.f) * ui.Scale()) ui.SameLine();
     if (ui.Button("1080p")) requested = Size{1920, 1080};
     if (!error_.empty()) ui.Text(error_, ui.Get(kiki::style::Invalid));
     const auto available = ui.Available();
@@ -298,12 +298,18 @@ void Viewports::Play(kiki::Context& ui)
             items,
             [&](const Viewport& view)
             { return view.game && (view.window ? view.window->Drawable() : MainDrawable() && dock.Visible(view.id)); }))
+    {
         return;
+    }
     auto& last = *std::ranges::max_element(items, {}, &Viewport::used);
     if (last.window)
+    {
         last.window->Restore();
+    }
     else
+    {
         dock.Select(ui, last.id);
+    }
     last.temporary = !last.game;
 }
 
@@ -334,7 +340,9 @@ Viewport* Viewports::InputView()
 {
     if (focus_ && app_ && app_->CanOpenWindows() &&
         !(focus_->window ? focus_->window : &app_->GetWindow())->HasInputFocus())
+    {
         return nullptr;
+    }
     return focus_ && focus_->Visible() && focus_->GameView() && !focus_->close ? focus_ : nullptr;
 }
 
@@ -410,7 +418,9 @@ void Viewports::FinishInput(kiki::Context& ui)
 {
     // Let Kiki consume the activation key before releasing the button to gameplay.
     if (std::exchange(grant_, false) && playing_ && InputView() && !ui.HasModal() && !ui.WantsText())
+    {
         focus_->Ui(ui).Focus(0);
+    }
 }
 
 bool Viewports::Changed()
@@ -431,10 +441,21 @@ std::string Viewports::Save() const
         auto& entry = views.emplace_back(nlohmann::json{{"id", view.number}, {"game", view.game}});
         if (view.fixed_) entry["size"] = {view.fixed_->x(), view.fixed_->y()};
     }
-    // Persist a docked layout without changing the live selection.
+    // Redock only the copy. Keep live tab selection and focus untouched.
     auto restored = dock;
     for (const auto& view : items)
-        if (view.window && !view.close) restored.Register(view.id, view.home);
+    {
+        if (view.close) continue;
+        if (view.window)
+        {
+            restored.Register(view.id, view.home);
+        }
+        else if (dock.Location(view.id) == kiki::Dock::Floating)
+        {
+            kiki::Context scratch;
+            restored.Redock(scratch, view.id, view.home);
+        }
+    }
     return "views1 " + views.dump() + "\n" + restored.SaveLayout();
 }
 
@@ -506,27 +527,26 @@ bool Viewports::Load(kiki::Context& ui, std::string_view layout)
 
 void Viewports::RememberDocks()
 {
-    // Kiki exposes dock positions in the saved layout. Floating retains the last dock.
-    std::istringstream layout(dock.SaveLayout());
-    std::string line, name, side;
-    while (std::getline(layout, line))
+    for (auto& view : items)
     {
-        if (!(std::istringstream(line) >> std::quoted(name) >> side)) continue;
-        auto* view = Find(name);
-        if (!view) continue;
-        if (side == "Left") view->home = kiki::Dock::Left;
-        if (side == "Right") view->home = kiki::Dock::Right;
-        if (side == "Bottom") view->home = kiki::Dock::Bottom;
-        if (side == "Center") view->home = kiki::Dock::Center;
+        if (view.window) continue;
+        const auto side = dock.Location(view.id);
+        if (side != kiki::Dock::Floating) view.home = side;
     }
 }
 
 void Viewports::Close(kiki::Context& ui, Viewport& view)
 {
     if (view.window)
+    {
+        view.focus_loss_.Reset();
         app_->CloseWindow(*view.window);
+        view.window = nullptr;
+    }
     else
+    {
         dock.Remove(ui, view.id);
+    }
 }
 
 void Viewports::Detach(Viewport& view)
@@ -534,7 +554,23 @@ void Viewports::Detach(Viewport& view)
     // All native hosts share the same UI texture registry. Keep the old target
     // until the first successful Fit resize in the destination.
     auto& window = app_->OpenWindow("Keke / " + view.id, {800, 520});
-    dock.Remove(app_->GetUi(), view.id);
+    try
+    {
+        view.focus_loss_ = window.GetEventManager().AddEventListener(
+            klvk::events::EventListener<klvk::events::OnFocusLost>::PtrFromFunctions(
+                [this, &view](const auto&)
+                {
+                    if (focus_ == &view) transfer_ = true;
+                    view.camera.CancelDrag();
+                }));
+        dock.Remove(app_->GetUi(), view.id);
+    }
+    catch (...)
+    {
+        view.focus_loss_.Reset();
+        app_->CloseWindow(window);
+        throw;
+    }
     view.window = &window;
     view.camera.CancelDrag();
     transfer_ = true;
@@ -546,8 +582,7 @@ void Viewports::Return(Viewport& view)
     auto& ui = app_->GetUi();
     dock.Register(view.id, kiki::Dock::Center);
     dock.Redock(ui, view.id, view.home);
-    app_->CloseWindow(*view.window);
-    view.window = nullptr;
+    Close(ui, view);
     view.direct = false;
     view.camera.CancelDrag();
     transfer_ = true;
@@ -563,7 +598,9 @@ void Viewports::BetweenFrames()
     if (std::exchange(reset_, false))
     {
         for (auto& view : items)
+        {
             if (view.window) Return(view);
+        }
         Reset(ui, playing_);
         return;
     }
@@ -592,6 +629,7 @@ void Viewports::BetweenFrames()
             }
             catch (const std::exception& ex)
             {
+                if (!app_->GetWindow().HasInputFocus()) app_->GetWindow().Restore();
                 if (playing_ && focus_ == &view) ui.Focus(0);
                 failure_ = ex.what();
             }
@@ -605,13 +643,12 @@ void Viewports::BetweenFrames()
         try
         {
             Detach(view);
-            view.used = ++clock_;
-            Focus(&view);
         }
         catch (const std::exception& ex)
         {
             dock.Remove(ui, view.id);
             items.pop_back();
+            if (!app_->GetWindow().HasInputFocus()) app_->GetWindow().Restore();
             failure_ = ex.what();
         }
     }
@@ -645,12 +682,14 @@ void Viewports::ReattachModal(kiki::Context& ui)
     if (ui.BeginModal(reattach))
     {
         for (auto& view : items)
+        {
             if (view.window && ui.Button(view.id))
             {
                 view.move_host = true;
                 ui.CloseModal();
                 break;
             }
+        }
         if (ui.Button("Cancel")) ui.CloseModal();
         ui.EndModal();
     }
@@ -670,7 +709,22 @@ void Viewports::DrawWindows(kiki::Context& main)
             view.id,
             {.position = {}, .size = ui.Size(), .minimum = {}, .fixed = true, .title = false, .save = false});
         ui.BeginDisabled(main.HasModal());
+        const bool opening = view.direct && !view.size_.Min();
         view.Layout(ui, items.size() > 1);
+        if (opening && !view.close)
+        {
+            if (view.Visible())
+            {
+                view.used = ++clock_;
+                Focus(&view);
+            }
+            else if (!view.error_.empty())
+            {
+                failure_ = view.error_;
+                view.close = true;
+                app_->GetWindow().Restore();
+            }
+        }
         ui.EndDisabled();
         ui.EndWindow();
     }

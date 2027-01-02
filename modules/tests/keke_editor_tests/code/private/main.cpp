@@ -405,7 +405,7 @@ void TestViews()
     Check(again.items.front().Visible() && again.items.back().Visible(), "New view covered the only visible view");
     restored.Drag(restored.At("Viewport"), {470, 190});
     Check(
-        again.Save().contains("\"Viewport\" Float") && again.items.front().home == kiki::Dock::Right,
+        again.dock.Location("Viewport") == kiki::Dock::Floating && again.Save().contains("\"Viewport\" Right"),
         "Floating lost the previous dock");
 }
 

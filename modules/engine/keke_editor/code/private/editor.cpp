@@ -1572,20 +1572,28 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
             if (state.assets.Issue().empty()) action = Action::Play;
         }
         else if (keys->KeyPressed(KeyCode::F6) && playing)
+        {
             action = Action::Pause;
+        }
         else if (keys->KeyPressed(KeyCode::F7) && playing && paused)
+        {
             action = Action::Step;
+        }
         else if (keys->KeyPressed(KeyCode::F8) && (playing || external_player))
+        {
             action = Action::Stop;
+        }
         if (action != Action::None) keys->Focus(0);
     }
     kiki::Rect body{.position = {0, toolbar}, .size = {framebuffer.x(), std::max(1.f, framebuffer.y() - toolbar)}};
     state.views.Begin(ui, (playing && action != Action::Stop) || action == Action::Play);
     if (primary)
+    {
         state.workspace.Draw(
             ui,
             body,
             [&](std::string_view panel) { state.DrawPanel(ui, panel, playing, status, frame, dropped_ticks); });
+    }
     state.views.DrawWindows(ui);
     state.views.Resolve(ui);
     if (state.views.Changed())

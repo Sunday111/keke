@@ -4,6 +4,7 @@
 #include <kiki/dock_space.hpp>
 #include <kiki/ui.hpp>
 #include <klvk/application.hpp>
+#include <klvk/events/event_manager.hpp>
 #include <klvk/ui/registered_ui_texture.hpp>
 #include <klvk/window.hpp>
 #include <list>
@@ -51,6 +52,7 @@ private:
     };
     std::optional<klvk::rhi::Graphics> gpu_;
     Surface surface_;
+    klvk::events::EventSubscription focus_loss_;
     Size size_{};
     std::optional<Size> fixed_, override_;
     std::string error_;

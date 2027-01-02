@@ -50,7 +50,7 @@ protected:
 private:
     std::filesystem::path scene_;
     FixedInput ticks_;
-    enum class InputSource
+    enum class InputSource : std::uint8_t
     {
         Player,
         MainViewport,
