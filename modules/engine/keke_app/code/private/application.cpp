@@ -26,6 +26,7 @@ int Application::Launch(int argc, char** argv, std::string_view slug)
             [](clip::Command& c)
             {
                 c.Option("--project", "FILE", "Path to an authored scene")
+                    .Option("--manifest", "FILE", "Use the default scene from a game project")
                     .Option("--scene", "FILE", "Alternate scene")
                     .Option("--snapshot", "FILE", "Play a saved snapshot")
                     .Option("--asset-root", "DIR", "Scene assets for a detached snapshot")
@@ -66,7 +67,28 @@ int Application::Launch(int argc, char** argv, std::string_view slug)
             }
             if (auto value = cli.Get("--seed")) seed_ = clip::ParseNumber<std::uint64_t>(*value, "--seed");
             if (auto id = cli.Get("--selection")) initial_selection_ = *id;
-            if (!supplied) scene_ = DefaultScene(slug);
+            if (auto path = cli.Get("--manifest"))
+            {
+                const auto manifest = std::filesystem::absolute(*path);
+                const auto project = ReadJsonFile(manifest);
+                if (project.at("version") != 2 || project.at("game") != slug)
+                {
+                    throw std::invalid_argument("Project does not match this game");
+                }
+                if (!supplied)
+                {
+                    const std::filesystem::path relative = project.at("scene").get<std::string>();
+                    if (relative.empty() || relative.is_absolute())
+                    {
+                        throw std::invalid_argument("Expected a relative scene path");
+                    }
+                    scene_ = std::filesystem::canonical(manifest.parent_path() / relative);
+                }
+            }
+            else if (!supplied)
+            {
+                scene_ = DefaultScene(slug);
+            }
             scene_ = ResolveScene(scene_);
             args.rendering_path = (asset_root_.empty() ? scene_.parent_path() : asset_root_) / "rendering.json";
         }
