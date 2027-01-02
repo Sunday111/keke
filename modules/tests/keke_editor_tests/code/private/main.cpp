@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 #ifdef KEKE_HOT_RELOAD
+#include "editor_restart.hpp"
 #include "hot_reload.hpp"
 #endif
 
@@ -175,6 +176,24 @@ struct LampSettings
 
 void Test()
 {
+#ifdef KEKE_HOT_RELOAD
+    Restart restart{.scene = "/tmp/other scene", .manifest = "/tmp/game.keke.json", .selection = "--yard", .seed = 42};
+    Check(
+        restart.Arguments("sample_editor") ==
+            std::vector<std::string>{
+                "sample_editor",
+                "--project",
+                "/tmp/other scene",
+                "--seed",
+                "42",
+                "--manifest",
+                "/tmp/game.keke.json",
+                "--restore-selection",
+                "id:--yard"},
+        "Restart lost project options");
+    restart.selection.clear();
+    Check(restart.Arguments("sample_editor").back() == "id:", "Restart lost root selection");
+#endif
     SceneRegistration registration;
     registration.Register(ComponentSchema<LampSettings>("LampSettings").Field<&LampSettings::lit>("lit", "Lit"));
     auto context = registration.Finish();

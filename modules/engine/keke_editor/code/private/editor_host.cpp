@@ -5,6 +5,7 @@
 #include <keke_app/application.hpp>
 #include <keke_app/host.hpp>
 #include <keke_editor/editor.hpp>
+#include <keke_editor/extension.hpp>
 #include <keke_scene/scene.hpp>
 #include <keke_scene/visuals.hpp>
 #include <klvk/kiki/style.hpp>
@@ -18,6 +19,7 @@
 
 #include "hot_reload.hpp"
 #endif
+#include "editor_restart.hpp"
 #include "player_process.hpp"
 #include "rendering_panel.hpp"
 namespace keke
@@ -25,32 +27,33 @@ namespace keke
 namespace
 {
 namespace fs = std::filesystem;
-struct Restart
-{
-    fs::path scene;
-    std::string selection;
-    std::uint64_t seed{};
-};
-
 class EditorHost final : public Application
 {
 public:
     EditorHost(
-        void (*configure)(Editor&),
+        std::function<void(Editor&)> configure,
+        Engine* engine,
+        std::string_view target,
         std::string_view slug,
         std::string_view manifest,
         Restart& restart,
         GameHost host)
         : Application(std::move(host)),
           restart_(restart),
-          configure_(configure),
+          configure_(std::move(configure)),
+          engine_(engine),
+          target_(target),
           slug_(slug),
           manifest_(manifest)
     {
     }
 
 #ifdef KEKE_HOT_RELOAD
-    ~EditorHost() override { game_.reset(); }
+    ~EditorHost() override
+    {
+        if (build_.valid()) build_.wait();
+        game_.reset();
+    }
 #endif
 
 private:
@@ -64,8 +67,9 @@ private:
 
 #ifdef KEKE_HOT_RELOAD
     std::optional<GameplayWatcher> watcher_;
-    std::unique_ptr<GameplayCode> code_;
+    std::shared_ptr<GameplayCode> code_;
     std::future<std::unique_ptr<GameplayCode>> build_;
+    bool retry_{};
     std::string reload_message_;
     std::chrono::steady_clock::time_point notice_until_;
 
@@ -79,7 +83,10 @@ private:
 
     void StartBuild()
     {
-        build_ = std::async(std::launch::async, [slug = slug_] { return std::make_unique<GameplayCode>(slug); });
+        build_ = std::async(
+            std::launch::async,
+            [slug = slug_, target = target_] { return std::make_unique<GameplayCode>(slug, target); });
+        retry_ = false;
         if (watcher_) watcher_->Started();
         notice_until_ = {};
     }
@@ -98,53 +105,73 @@ private:
             DisableWatcher(ex);
         }
         const bool pending = watcher_ && watcher_->Pending();
-        if (ready && pending)
+        const bool blocked = editor_->external_player || editor_->HasPrefabConflicts();
+        if (ready && (pending || blocked))
         {
-            build_ = {};  // Discard the superseded result, including any build error.
+            // Never hold a checked result across a guard. Resident inputs can change while we wait.
+            build_ = {};
+            retry_ = blocked;
         }
         else if (ready)
         {
             FinishBuild();
         }
-        if (!build_.valid() && watcher_ && watcher_->Due(now) && !editor_->external_player &&
-            !editor_->HasPrefabConflicts())
+        if (!build_.valid() && !blocked && (pending ? watcher_->Due(now) : retry_))
         {
             StartBuild();
         }
         using State = Editor::ReloadState;
-        editor_->reload_state = watcher_ && watcher_->Pending() ? State::Pending
-                                : build_.valid()                ? State::Building
-                                                                : State::Idle;
+        editor_->reload_state = retry_ || (watcher_ && watcher_->Pending()) ? State::Pending
+                                : build_.valid()                            ? State::Building
+                                                                            : State::Idle;
     }
 
     void FinishBuild()
     {
-        std::unique_ptr<GameplayCode> next;
+        std::shared_ptr<GameplayCode> next;
         try
         {
             next = build_.get();
             if (editor_->HasPrefabConflicts()) throw std::runtime_error("Resolve prefab conflicts before reloading");
             const auto& draft = editor_->Draft();
             Validate(draft);
-            auto candidate = InstantiateGame(next->factory, draft, seed_, game_ ? GameMode::Play : GameMode::Preview);
+            if (editor_->external_player) throw std::runtime_error("Stop the external player before reloading");
+            const auto mode = game_ ? GameMode::Play : GameMode::Preview;
             Frame test;
-            candidate->Draw(test);
+            std::unique_ptr<Game> candidate;
+            if (engine_)
+            {
+                candidate = engine_->PrepareReplacement(
+                    next,
+                    [&] { return std::unique_ptr<GameModule>(next->module()); },
+                    test,
+                    draft,
+                    seed_,
+                    mode);
+            }
+            else
+            {
+                candidate = InstantiateGame(next->factory, draft, seed_, mode);
+                candidate->Draw(test);
+                if (game_) (void)candidate->Inspect();
+            }
             if (game_)
             {
-                candidate->Inspect();
                 ResetGame(draft, std::move(candidate));
             }
             else
             {
                 editor_->AppendDraftVisuals(test);
                 editor_->PrepareView(test);
+                if (host_.activate) host_.activate(*candidate);
                 preview_ = std::move(candidate);
                 preview_version_ = editor_->Version();
                 frame_ = std::move(test);
             }
-            code_ = std::move(next);
+            if (!engine_) code_ = std::move(next);
             error_.clear();
             reload_message_ = "C++ reloaded";
+            std::cerr << "C++ reloaded (" << (game_ ? (paused_ ? "Paused" : "Play") : "Preview") << ")\n";
         }
         catch (const std::exception& ex)
         {
@@ -162,7 +189,7 @@ private:
         const auto project = ReadJsonFile(manifest_);
         const auto scene = project.value("scene", std::string{});
         if (scene.empty()) throw std::runtime_error("Missing default scene in " + manifest_.string());
-        return (manifest_.parent_path() / scene).lexically_normal();
+        return fs::canonical(manifest_.parent_path() / scene);
     }
 
     fs::path ResolveScene(fs::path source) override
@@ -193,7 +220,7 @@ private:
             DisableWatcher(ex);
         }
 #endif
-        editor_->Select(initial_selection_);
+        if (initial_selection_) editor_->Select(*initial_selection_);
         if (EmbedDiagnostics())
         {
             editor_->RegisterPanel(
@@ -281,6 +308,7 @@ private:
             Extract(*preview_);
             editor_->AppendDraftVisuals(frame_);
             editor_->PrepareView(frame_);
+            if (changed && host_.activate) host_.activate(*preview_);
             error_.clear();
         }
         catch (const std::exception& ex)
@@ -361,7 +389,11 @@ private:
             const bool can_restart = !game_ && !editor.external_player && CanRestartInteractively();
             if (ui.HasModal() && rendering_->Confirm(ui, editor, can_restart, HasOtherDrafts()))
             {
-                restart_ = {.scene = editor.ScenePath(), .selection = rendering_->Selection(), .seed = seed_};
+                restart_ = {
+                    .scene = editor.ScenePath(),
+                    .manifest = manifest_path_,
+                    .selection = rendering_->Selection(),
+                    .seed = seed_};
                 close_ = true;
                 return;
             }
@@ -390,12 +422,13 @@ private:
                     editor.ScenePath().parent_path(),
                     GetBackend(),
                     GetRenderingSettings());
+                editor.external_player = true;
                 error_ = "Player launched";
                 break;
             case Action::Play:
-                preview_.reset();
                 asset_root_ = editor.ScenePath().parent_path();
                 Start(editor.Draft(), Factory());
+                preview_.reset();
                 paused_ = false;
                 preview_version_.reset();
                 break;
@@ -445,7 +478,9 @@ private:
     Restart& restart_;
     std::map<fs::path, RenderingPanel> rendering_panels_;
     RenderingPanel* rendering_ = nullptr;
-    void (*configure_)(Editor&);
+    std::function<void(Editor&)> configure_;
+    [[maybe_unused]] Engine* engine_;
+    std::string target_;
     std::uint64_t asset_version_{};
     std::string slug_;
     fs::path manifest_;
@@ -459,6 +494,19 @@ private:
     mutable bool request_close_ = false;
 };
 }  // namespace
+static int FinishEditor(int result, char** argv, const Restart& restart)
+{
+    if (result != 0 || restart.scene.empty()) return result;
+    // Both the graphics host and the engine have shut down before exec.
+    auto tokens = restart.Arguments(argv[0]);
+    std::vector<char*> arguments;
+    arguments.reserve(tokens.size() + 1);
+    for (auto& token : tokens) arguments.push_back(token.data());
+    arguments.push_back(nullptr);
+    execv("/proc/self/exe", arguments.data());
+    std::cerr << std::system_error(errno, std::generic_category(), "Restart editor").what() << '\n';
+    return 1;
+}
 int RunEditor(
     int argc,
     char** argv,
@@ -468,23 +516,37 @@ int RunEditor(
     void (*configure)(Editor&))
 {
     Restart restart;
-    const int result = EditorHost(configure, slug, manifest, restart, std::move(host)).Launch(argc, argv, slug);
-    if (result != 0 || restart.scene.empty()) return result;
-    // Tear down both the editor and graphics host before replacing this process.
-    // A fresh session must read the saved project settings without CLI overrides.
-    const auto seed = std::to_string(restart.seed);
-    std::vector<std::string> tokens{argv[0], "--project", restart.scene.string(), "--seed", seed};
-    if (!restart.selection.empty() && !restart.selection.starts_with("--"))
-    {
-        tokens.emplace_back("--selection");
-        tokens.push_back(restart.selection);
-    }
-    std::vector<char*> arguments;
-    arguments.reserve(tokens.size() + 1);
-    for (auto& token : tokens) arguments.push_back(token.data());
-    arguments.push_back(nullptr);
-    execv("/proc/self/exe", arguments.data());
-    std::cerr << std::system_error(errno, std::generic_category(), "Restart editor").what() << '\n';
-    return 1;
+    const auto result =
+        EditorHost(configure, nullptr, {}, slug, manifest, restart, std::move(host)).Launch(argc, argv, slug);
+    return FinishEditor(result, argv, restart);
+}
+
+int RunEditorProject(
+    int argc,
+    char** argv,
+    std::string_view slug,
+    std::string_view manifest,
+    std::string_view target,
+    Composition (*project)(EditorExtensions&))
+{
+    EditorExtensions extensions;
+    Restart restart;
+    const int result = RunProject(
+        argc,
+        argv,
+        [&] { return project(extensions); },
+        [&](Engine& engine)
+        {
+            return EditorHost(
+                       [&](Editor& editor) { extensions.Configure(editor); },
+                       &engine,
+                       target,
+                       slug,
+                       manifest,
+                       restart,
+                       engine.Host())
+                .Launch(argc, argv, slug);
+        });
+    return FinishEditor(result, argv, restart);
 }
 }  // namespace keke

@@ -37,7 +37,7 @@ def read(path):
     return value
 
 
-def resolve(game, roots, mode, modules, links, host=None, excluded=()):
+def resolve(game, roots, mode, modules, links, host=None, excluded=(), reachable=None):
     """Walk both lifecycle and ordinary library edges. Only residents start."""
     ordered = []
     active = set()
@@ -74,6 +74,8 @@ def resolve(game, roots, mode, modules, links, host=None, excluded=()):
         key = (target, resident)
         if key in visited:
             return
+        if reachable is not None:
+            reachable.add(target)
         active.add(target)
         for dep in links.get(target, ()):
             visit(dep, resident)
@@ -108,8 +110,10 @@ def resolve(game, roots, mode, modules, links, host=None, excluded=()):
     return ordered
 
 
-def header(game, ordered, modules, scene):
+def header(game, ordered, modules, scene, editor=False):
     includes = {"keke_module/module.hpp"}
+    if editor:
+        includes.add("keke_editor/extension.hpp")
     for target in ordered:
         includes.update(modules[target].get("provides", {}).values())
 
@@ -119,12 +123,18 @@ def header(game, ordered, modules, scene):
 
     lines = ["#pragma once", *(f"#include <{h}>" for h in sorted(includes)), "namespace keke {"]
     for name in ordered:
-        lines.append(f"std::unique_ptr<Module> Make_{name}();")
+        kind = "EditorExtension" if modules[name]["kind"] == "editor" else "Module"
+        lines.append(f"std::unique_ptr<{kind}> Make_{name}();")
     lines.append(f'inline constexpr auto ProjectScene = {json.dumps(str(scene))};')
+    params = "EditorExtensions& extensions" if editor else ""
+    lines.append(f'inline constexpr auto GameplayTarget = "{game}";')
     lines += [f'extern "C" GameModule* Make_{game}();',
-              "inline Composition Project() {", "return {{"]
+              f"inline Composition Project({params}) {{", "return {{"]
     for name in ordered:
-        lines.append(f'{{Make_{name}, {services(name, "provides")}, {services(name, "requires")}}},')
+        factory = f"Make_{name}"
+        if modules[name]["kind"] == "editor":
+            factory = f"extensions.Bind({factory})"
+        lines.append(f'{{{factory}, {services(name, "provides")}, {services(name, "requires")}}},')
     lines += [f'}}, [] {{return std::unique_ptr<GameModule>(Make_{game}());}}, {services(game, "requires")}}};', "}", "}"]
     return "\n".join(lines) + "\n"
 
@@ -166,7 +176,7 @@ def configure(inventory):
     commands = []
     for host, (folder, kind) in targets.items():
         slug, _, mode = host.rpartition("_")
-        if kind != "EXECUTABLE" or mode not in ("player", "cli"):
+        if kind != "EXECUTABLE" or mode not in MODES:
             continue
         manifest = next((p / "game.keke.json" for p in (folder, *folder.parents)
                          if (p / "game.keke.json").is_file()), None)
@@ -189,15 +199,37 @@ def configure(inventory):
         for name in excluded:
             if name not in modules or modules[name]["kind"] == "gameplay":
                 raise ValueError(f"Invalid editor module {name}")
-        ordered = resolve(slug, project["modules"], mode, modules, links, host, excluded)
+        roots = names(project["modules"])
+        game = identifier(project.get("gameplay", slug))
+        if mode == "editor":
+            extension = slug + "_editor_extension"
+            if modules.get(extension, {}).get("kind") != "editor":
+                raise ValueError(f"Missing editor extension {extension}")
+            roots = list(dict.fromkeys([*roots, extension, *excluded]))
+            excluded = []
+            commands.append(f"add_custom_target({slug}_dev DEPENDS {slug}_player {host})")
+        reachable = set()
+        ordered = resolve(game, roots, mode, modules, links, host, excluded, reachable)
         directory = output / host
         directory.mkdir(exist_ok=True)
         path = directory / "keke_project.hpp"
-        source = header(slug, ordered, modules, scene if mode == "cli" else "")
+        source = header(game, ordered, modules, scene if mode == "cli" else "", mode == "editor")
+        if mode == "editor":
+            inputs = set()
+            for target in reachable.intersection(targets):
+                folder, kind = targets[target]
+                if kind in ("IMPORTED", "LOCAL_IMPORT"):
+                    continue
+                # Multi-target YAE modules share a single manifest in the source directory.
+                inputs.update(folder.glob("*.module.json"))
+                if target in modules:
+                    inputs.add(folder / f"{target}.keke.json")
+            for descriptor in sorted(inputs):
+                commands.append(f'set_property(TARGET {host} APPEND PROPERTY KEKE_RELOAD_INPUTS "{descriptor}")')
         if not path.exists() or path.read_text() != source:
             path.write_text(source)
         commands += [f'target_include_directories({host} PRIVATE "{directory}")',
-                     f'target_link_libraries({host} PRIVATE {" ".join([slug, *ordered])})']
+                     f'target_link_libraries({host} PRIVATE {" ".join([game, *ordered])})']
     (output / "projects.cmake").write_text("\n".join(commands) + "\n")
 
 

@@ -1,4 +1,4 @@
-"""Run after building keke_launcher and the Switchyard player."""
+"""Check the Switchyard player from another working directory."""
 
 import json
 from pathlib import Path
@@ -8,12 +8,11 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT.parent / "build/bin"
-LAUNCHER = BIN / "keke_launcher"
 GAME = "keke_switchyard_example"
-MANIFEST = ROOT / "modules/games/switchyard/game.keke.json"
+PLAYER = BIN / (GAME + "_player")
 
 
-class Launcher(unittest.TestCase):
+class Manifest(unittest.TestCase):
     def test_scene_choice(self):
         # Invalid settings identify which scene was selected before opening a device.
         with tempfile.TemporaryDirectory() as cwd:
@@ -29,27 +28,19 @@ class Launcher(unittest.TestCase):
             path = root / "config/game.keke.json"
             path.write_text(json.dumps(dict(version=2, game=GAME, scene="linked/../scene.json")))
             for flags in [[], ["--scene", "scene.json"], ["--snapshot", "scene.json"]]:
-                result = subprocess.run([LAUNCHER, "--game", path.relative_to(root), *flags, "--klvk", "graphics", "--json"],
+                result = subprocess.run([PLAYER, "--manifest", path.relative_to(root), *flags, "--klvk", "graphics", "--json"],
                                         cwd=root, text=True, capture_output=True, timeout=30)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("override" if flags else "authored", json.loads(result.stdout)["error"])
 
-    def test_dispatch(self):
+    def test_wrong_game(self):
         with tempfile.TemporaryDirectory() as cwd:
-            def run(*args):
-                return subprocess.run(args, cwd=cwd, text=True, capture_output=True, timeout=30)
-
-            direct = run(BIN / (GAME + "_player"), "--built-apis")
-            self.assertEqual(direct.returncode, 0, direct.stderr)
-            launched = run(LAUNCHER, "--game", MANIFEST, "--built-apis")
-            self.assertEqual(launched.returncode, 0, launched.stderr)
-            self.assertEqual(launched.stdout, direct.stdout)
             path = Path(cwd) / "game.keke.json"
-            for target in ("missing", "../bad", "/abs", "bad-name", "42"):
-                path.write_text(json.dumps({"game": target, "version": 2}))
-                failure = run(LAUNCHER, "--game", path.name)
-                self.assertNotEqual(failure.returncode, 0)
-                self.assertIn("missing_player" if target == "missing" else "valid game", failure.stderr)
+            path.write_text(json.dumps({"game": "another_game", "version": 2}))
+            result = subprocess.run([PLAYER, "--manifest", path.name, "--klvk", "graphics", "--json"],
+                                    cwd=cwd, text=True, capture_output=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Project does not match", result.stdout)
 
 
 if __name__ == "__main__":

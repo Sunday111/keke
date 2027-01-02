@@ -207,7 +207,11 @@ void Engine::Activate(Game& game) noexcept
     gameplay_->module->OnSessionActivated(next.context);
 }
 
-int RunProject(int argc, char** argv, Composition (*project)(), const std::function<int(Engine&)>& run)
+int RunProject(
+    int argc,
+    char** argv,
+    const std::function<Composition()>& project,
+    const std::function<int(Engine&)>& run)
 {
     try
     {

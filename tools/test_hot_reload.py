@@ -64,6 +64,13 @@ target_link_libraries(sample_editor PRIVATE keke_editor sample_gameplay)
                     self.assertEqual(reload(), {"game.cpp.o"})
                     (game / "game.cpp").rename(game / "moved.cpp")
                     self.assertEqual(reload(), {"moved.cpp.o"})
+                    manifest = root / "game.keke.json"
+                    manifest.write_text('{"version": 1}')
+                    reload(succeeds=False)
+                    editor.communicate()
+                    run("ninja", "-C", build, "sample_editor")
+                    editor = subprocess.Popen([build / "sample_editor"], stdin=subprocess.PIPE)
+                    self.assertEqual(reload(), {"moved.cpp.o"})
                     (root / "resident.cpp").write_text("int resident() { return 2; }")
                     reload(succeeds=False)
                 finally:

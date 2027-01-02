@@ -30,7 +30,8 @@ int Application::Launch(int argc, char** argv, std::string_view slug)
                     .Option("--scene", "FILE", "Alternate scene")
                     .Option("--snapshot", "FILE", "Play a saved snapshot")
                     .Option("--asset-root", "DIR", "Scene assets for a detached snapshot")
-                    .Option("--selection", "ID", "Restore editor selection")
+                    .Option("--selection", "ID", "Select an editor object by literal ID")
+                    .Option("--restore-selection", "id:ID", "Restore selection after graphics restart")
                     .Option("--seed", "N", "Simulation seed")
                     .Flag(
                         "--built-apis",
@@ -67,10 +68,18 @@ int Application::Launch(int argc, char** argv, std::string_view slug)
             }
             if (auto value = cli.Get("--seed")) seed_ = clip::ParseNumber<std::uint64_t>(*value, "--seed");
             if (auto id = cli.Get("--selection")) initial_selection_ = *id;
+            if (auto saved = cli.Get("--restore-selection"))
+            {
+                if (initial_selection_ || !saved->starts_with("id:"))
+                {
+                    throw std::invalid_argument("Expected one restored selection in id:ID format");
+                }
+                initial_selection_ = saved->substr(3);
+            }
             if (auto path = cli.Get("--manifest"))
             {
-                const auto manifest = std::filesystem::absolute(*path);
-                const auto project = ReadJsonFile(manifest);
+                manifest_path_ = std::filesystem::absolute(*path);
+                const auto project = ReadJsonFile(manifest_path_);
                 if (project.at("version") != 2 || project.at("game") != slug)
                 {
                     throw std::invalid_argument("Project does not match this game");
@@ -82,7 +91,7 @@ int Application::Launch(int argc, char** argv, std::string_view slug)
                     {
                         throw std::invalid_argument("Expected a relative scene path");
                     }
-                    scene_ = std::filesystem::canonical(manifest.parent_path() / relative);
+                    scene_ = std::filesystem::canonical(manifest_path_.parent_path() / relative);
                 }
             }
             else if (!supplied)

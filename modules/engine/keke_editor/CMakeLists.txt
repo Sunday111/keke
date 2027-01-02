@@ -4,6 +4,7 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/editor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/editor_assets.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/editor_host.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/private/editor_restart.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/hot_reload.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/hot_reload.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/player_process.hpp
@@ -12,10 +13,12 @@ set(module_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/reload_platform.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/rendering_panel.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/code/private/scene_camera.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/keke_editor/editor.hpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/keke_editor/editor.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/code/public/keke_editor/extension.hpp)
 add_library(keke_editor STATIC ${module_source_files})
 set_generic_compiler_options(keke_editor PRIVATE)
 target_link_libraries(keke_editor PUBLIC keke_scene
+                                         keke_module
                                          kiki)
 target_link_libraries(keke_editor PRIVATE keke_scene_assets
                                           keke_klvk

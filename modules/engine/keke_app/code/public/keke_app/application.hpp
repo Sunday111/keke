@@ -5,6 +5,7 @@
 #include <keke_scene/visuals.hpp>
 #include <klvk/application.hpp>
 #include <klvk/events/event_manager.hpp>
+#include <optional>
 namespace keke
 {
 class Application : public klvk::Application
@@ -19,7 +20,8 @@ protected:
     [[nodiscard]] klvk::rhi::Requirements GetGraphicsRequirements() const override { return Renderer::Requirements(); }
     [[nodiscard]] virtual std::filesystem::path DefaultScene(std::string_view slug) const;
     virtual std::filesystem::path ResolveScene(std::filesystem::path path) { return path; }
-    std::string initial_selection_;
+    std::optional<std::string> initial_selection_;
+    std::filesystem::path manifest_path_;
     virtual void Open(const std::filesystem::path& scene);
     virtual void Update(V2 framebuffer);
     void Start(const Scene&, const GameFactory& factory);
