@@ -9,6 +9,7 @@
 #include <klvk/window.hpp>
 #include <list>
 
+#include "commands.hpp"
 #include "scene_camera.hpp"
 
 namespace keke
@@ -37,7 +38,7 @@ public:
     kiki::Rect canvas;
     bool game = false;
     void Attach(klvk::Application& app);
-    void Layout(kiki::Context& ui, bool can_close);
+    void Layout(kiki::Context& ui, CommandContext context);
     void Render(Renderer& renderer, const Frame* frame, bool playing, std::uint64_t tick);
     void Overlay(const kiki::DrawList& draws);
     [[nodiscard]] bool Visible() const { return image.clip.size.Min() > 0; }
@@ -63,18 +64,21 @@ private:
 class Viewports
 {
 public:
+    Commands commands;
     kiki::DockSpace dock{"editor"};
     std::list<Viewport> items;
     uint64_t draws{};
     Viewports();
     void Attach(klvk::Application& app);
     void BetweenFrames();
-    void WindowControls(kiki::Context& ui);
-    void ReattachModal(kiki::Context& ui);
+    void OpenWindow() { open_ = true; }
+    void WindowControls(const CommandContext& context);
+    void ReattachModal(CommandContext context);
     bool Native() const { return app_ && app_->CanOpenWindows(); }
-    void DrawWindows(kiki::Context& ui);
+    void DrawWindows(const CommandContext& context);
     bool MainDrawable() const { return !app_ || app_->GetWindow().Drawable(); }
-    kiki::Context* Shortcuts(kiki::Context& main);
+    kiki::Context* Focused(kiki::Context& main);
+    Viewport* Target(unsigned number);
     void Add(kiki::Context& ui);
     void Reset(kiki::Context& ui, bool playing);
     void Begin(kiki::Context& ui, bool playing);

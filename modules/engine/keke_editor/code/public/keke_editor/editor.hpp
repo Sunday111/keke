@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <keke_editor/command.hpp>
 #include <keke_klvk/projection.hpp>
 #include <string_view>
 
@@ -71,6 +72,7 @@ public:
 
     using Panel = std::function<void(kiki::Context&, const Scene&, std::string_view selected_id)>;
     void RegisterPanel(std::string title, Panel draw);
+    void RegisterCommand(EditorCommand command);
     void Select(std::string_view id);
 
 private:

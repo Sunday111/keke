@@ -29,21 +29,23 @@ protected:
 #ifdef KEKE_HOT_RELOAD
         if (replay_)
         {
-            if (views.TakeTransfer()) ReleaseInput();
+            if (views.TakeTransfer() || views.commands.Captured()) ReleaseInput();
             if (auto* view = views.InputView()) TrackReleases(view->Ui(ui));
             return;
         }
         if (std::exchange(resuming_, false)) elapsed = {};
 #endif
+        if (views.commands.Captured()) ReleaseInput();
         if (paused && action == Action::Step) LiveStep({});
-        if (paused || action != Action::None) return;
+        if (paused || action != Action::None || views.commands.prompt) return;
         if (ui.HasModal())
         {
             ResetInput();
             return;
         }
         if (views.TakeTransfer()) ReleaseInput();
-        if (auto* view = views.InputView()) SampleInput(view->canvas, &view->image, &view->Ui(ui));
+        if (auto* view = views.InputView(); view && !views.commands.Captured())
+            SampleInput(view->canvas, &view->image, &view->Ui(ui));
         Advance(elapsed, [this](const Input& sample) { LiveStep(sample); });
     }
 
