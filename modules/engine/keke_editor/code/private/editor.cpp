@@ -22,6 +22,12 @@
 
 namespace keke
 {
+#ifdef KEKE_HOT_RELOAD
+namespace
+{
+constexpr auto policy = "Gameplay reload";
+}
+#endif
 namespace fs = std::filesystem;
 namespace
 {
@@ -1215,8 +1221,7 @@ struct Editor::State
         }
     }
 
-    Action
-    Toolbar(Ui& ui, float height, bool playing, bool paused, bool is_dirty, const Status& status, const Editor& editor)
+    Action Toolbar(Ui& ui, float height, bool playing, bool paused, bool is_dirty, const Status& status, Editor& editor)
     {
         const bool external = editor.external_player;
         Action action = Action::None;
@@ -1233,6 +1238,10 @@ struct Editor::State
         bool shortcuts = views.Shortcuts(ui) == &ui && !move && !pending && dragged.empty() && dragging_asset.empty() &&
                          !ui.HasModal() && !ui.WantsText() && !ui.IsActive();
         bool running = playing || external;
+        bool controls = playing;
+#ifdef KEKE_HOT_RELOAD
+        controls &= editor.reload_state != Editor::ReloadState::Replaying;
+#endif
         ui.BeginDisabled(move.has_value());
         bool ctrl = shortcuts && (ui.KeyDown(KeyCode::LeftCtrl) || ui.KeyDown(KeyCode::RightCtrl));
         if (Button(ui, "Save", !playing && !review && is_dirty) ||
@@ -1267,12 +1276,12 @@ struct Editor::State
             }
         }
         ui.SameLine();
-        if (Button(ui, paused ? "Resume" : "Pause", playing) || (playing && shortcuts && ui.KeyPressed(KeyCode::F6)))
+        if (Button(ui, paused ? "Resume" : "Pause", controls) || (controls && shortcuts && ui.KeyPressed(KeyCode::F6)))
         {
             action = Action::Pause;
         }
         ui.SameLine();
-        if (Button(ui, "Step", playing && paused) || (playing && paused && shortcuts && ui.KeyPressed(KeyCode::F7)))
+        if (Button(ui, "Step", controls && paused) || (controls && paused && shortcuts && ui.KeyPressed(KeyCode::F7)))
         {
             action = Action::Step;
         }
@@ -1280,26 +1289,30 @@ struct Editor::State
         if (Button(ui, "Stop", running) || (running && shortcuts && ui.KeyPressed(KeyCode::F8))) action = Action::Stop;
         ui.SameLine();
         if (Button(ui, "Run player", !running && !review)) action = Action::RunPlayer;
+        ui.SameLine();
+        if (ui.Button("Reset layout")) views.Reset(ui, playing);
 #ifdef KEKE_HOT_RELOAD
         ui.SameLine();
-        if (editor.reload_state == ReloadState::Pending)
+        using State = Editor::ReloadState;
+        if (editor.reload_state == State::Replaying)
         {
-            ui.Text("Reload pending", ui.Get(kiki::style::Emphasis));
+            if (ui.Button("Cancel")) action = Action::CancelReplay;
+            ui.SameLine();
+            ui.Text(editor.replay_progress, ui.Get(kiki::style::Emphasis));
         }
-        else if (editor.reload_state == ReloadState::Building)
+        else if (editor.reload_state != State::Idle)
         {
-            ui.Text("Building C++...", ui.Get(kiki::style::Emphasis));
+            ui.Text(
+                editor.reload_state == State::Pending ? "Reload pending" : "Building C++...",
+                ui.Get(kiki::style::Emphasis));
         }
-        else if (Button(ui, "Reload C++", !external && !review))
+        else
         {
-            action = Action::ReloadCode;
+            if (Button(ui, "Reload C++", !external && !review)) action = Action::ReloadCode;
+            ui.SameLine();
+            if (ui.Button(editor.replay ? "Replay" : "Restart")) ui.OpenModal(policy);
         }
 #endif
-        ui.SameLine();
-        if (ui.Button("Reset layout"))
-        {
-            views.Reset(ui, playing);
-        }
         ui.SameLine();
         if (ui.Button("Close") || (ctrl && ui.KeyPressed(KeyCode::Q)))
         {
@@ -1561,6 +1574,13 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
     const auto assets_before = AssetVersion();
     if (state.views.Shortcuts(ui) != &ui || ui.MouseClicked(kiki::ButtonId::Left)) state.dragging_asset.clear();
     const bool primary = state.views.MainDrawable();
+#ifdef KEKE_HOT_RELOAD
+    if (primary && offer_restart && !ui.HasModal())
+    {
+        offer_restart = false;
+        ui.OpenModal(policy);
+    }
+#endif
     auto action = primary ? state.Toolbar(ui, toolbar, playing, paused, IsDirty(), status, *this) : Action::None;
     auto* keys = state.views.Shortcuts(ui);
     if (keys && keys != &ui && !keys->IsActive() && !keys->WantsText() && action == Action::None && !state.move &&
@@ -1571,6 +1591,12 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
             state.RefreshAssets(EditorAssets::Trigger::Launch);
             if (state.assets.Issue().empty()) action = Action::Play;
         }
+#ifdef KEKE_HOT_RELOAD
+        else if (reload_state == ReloadState::Replaying)
+        {
+            if (keys->KeyPressed(KeyCode::F8)) action = Action::Stop;
+        }
+#endif
         else if (keys->KeyPressed(KeyCode::F6) && playing)
         {
             action = Action::Pause;
@@ -1671,6 +1697,41 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
     state.redraw = false;
     if (state.pending && !state.move && !ui.IsActive() && !ui.WantsText()) state.Try([&] { state.Commit(); });
     if (primary) action = state.Modals(ui, action);
+#ifdef KEKE_HOT_RELOAD
+    if (primary && ui.BeginModal(policy))
+    {
+        ui.WrappedText(
+            "Restart starts from the current draft. Replay runs the new code from the original scene, seed and inputs. "
+            "Changed rules can change past outcomes.");
+        ui.WrappedText(
+            "Use Replay only for deterministic games with no external effects before activation. Files must stay "
+            "unchanged.");
+        const bool idle = reload_state == ReloadState::Idle;
+        if (!replay_reason.empty())
+        {
+            ui.WrappedText(replay_reason);
+            if (playing && Button(ui, "Reload and Restart", idle))
+            {
+                action = Action::RestartOnce;
+                ui.CloseModal();
+            }
+        }
+        if (Button(ui, "Use Restart", idle))
+        {
+            replay = false;
+            ui.CloseModal();
+        }
+        ui.SameLine();
+        if (Button(ui, "Use Replay", idle))
+        {
+            replay = true;
+            ui.CloseModal();
+        }
+        ui.SameLine();
+        if (ui.Button("Cancel")) ui.CloseModal();
+        ui.EndModal();
+    }
+#endif
     if ((state.review || ui.HasModal()) && (action == Action::Play || action == Action::RunPlayer)) return Action::None;
     return action;
 }

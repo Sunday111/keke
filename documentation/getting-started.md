@@ -58,8 +58,22 @@ Saving again during a build discards its result and queues one fresh build.
 Automatic builds wait for the standalone player to exit and prefab conflicts to
 be resolved. **Reload C++** remains available for manual retries when idle.
 Keep the build directory and source checkout available.
-Preview refreshes from the unsaved draft. Play restarts from the draft and seed,
-retaining pause state. The scene **Reload** button still reads the saved scene.
+
+Preview refreshes from the unsaved draft. The scene **Reload** button still
+reads the saved scene. For Play, click the policy beside **Reload C++** while
+idle. The choice applies to automatic and manual gameplay reloads.
+
+- **Restart** (default) starts at tick zero with the current draft and seed.
+- **Use Replay** runs the changed code from the original Play scene and seed
+  with the inputs recorded through the last completed tick. Changed rules can
+  change earlier outcomes. Check the [replay assumptions](modules.md#replay-during-play)
+  before enabling it.
+
+Both policies keep the pause setting. Play continues during compilation. During
+replay, all views hold the last frame while the toolbar shows progress. **Cancel**
+keeps the old game. **Stop** returns to Preview. Once replay finishes, a paused
+game shows the new frame immediately and **Step** advances one tick. If replay
+is unavailable, **Reload and Restart** applies to just one reload.
 
 Failed builds, missing symbols and rejected game construction leave the previous
 game active. See the launching terminal for diagnostics. Only load trusted code.

@@ -75,10 +75,17 @@ std::unique_ptr<DirectoryEvents> DirectoryEvents::Create()
     return std::make_unique<LinuxEvents>();
 }
 
-std::string RunGameplayBuild(std::string_view slug)
+std::string RunGameplayBuild(std::string_view slug, bool check_only)
 {
     std::array<std::string, 4> tokens{"python3", KEKE_RELOAD_SCRIPT, std::string(slug), std::to_string(getpid())};
-    std::array<char*, 5> args{tokens[0].data(), tokens[1].data(), tokens[2].data(), tokens[3].data(), nullptr};
+    std::string check = "--check-only";
+    std::array<char*, 6> args{
+        tokens[0].data(),
+        tokens[1].data(),
+        tokens[2].data(),
+        tokens[3].data(),
+        check_only ? check.data() : nullptr,
+        nullptr};
     std::array<int, 2> channel{};
     if (pipe2(channel.data(), O_CLOEXEC) != 0) throw std::system_error(errno, std::generic_category(), "Build pipe");
     posix_spawn_file_actions_t actions;

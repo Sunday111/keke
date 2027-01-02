@@ -21,6 +21,10 @@ enum class Action : std::uint8_t
     Stop,
     RunPlayer,
     ReloadCode,
+#ifdef KEKE_HOT_RELOAD
+    RestartOnce,
+    CancelReplay,
+#endif
     Close
 };
 
@@ -44,8 +48,12 @@ public:
     {
         Idle,
         Pending,
-        Building
+        Building,
+        Replaying
     };
+    bool replay{}, offer_restart{};
+    std::string replay_progress;
+    std::string_view replay_reason;
     ReloadState reload_state = ReloadState::Idle;
 #endif
     [[nodiscard]] kiki::Rect Canvas() const;

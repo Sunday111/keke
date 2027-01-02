@@ -29,6 +29,8 @@ protected:
     void ResetGame(const Scene& scene, std::unique_ptr<Game> game);
     void ResetInput();
     void ReleaseInput();
+    void ResetPointerBaseline() { last_cursor_.reset(); }
+    void TrackReleases(const kiki::Context& ui);
     [[nodiscard]] std::uint64_t DroppedTicks() const { return ticks_.DroppedTicks(); }
     std::unique_ptr<Renderer> renderer_;
     const Input&
@@ -56,6 +58,25 @@ protected:
     void InvalidateScene() { renderer_->InvalidateScene(); }
     std::filesystem::path asset_root_;
     void Extract(const Game& game);
+    static void
+    PrepareVisuals(Frame& extras, VisualOwners& owners, const Scene& scene, const std::filesystem::path& root);
+    static void AddVisuals(Frame& frame, Frame& extras, const VisualOwners& owners, auto& game)
+    {
+        frame.scene_root = extras.scene_root;
+        for (size_t i = 0; i < owners.meshes.size(); ++i)
+        {
+            if (auto position = game.PositionOf(owners.meshes[i])) extras.boxes[i].center = *position;
+        }
+        for (size_t i = 0; i < owners.sprites.size(); ++i)
+        {
+            if (auto position = game.PositionOf(owners.sprites[i]))
+            {
+                extras.sprites[i].center = SpritePosition(*position);
+            }
+        }
+        frame.boxes.append_range(extras.boxes);
+        frame.sprites.append_range(extras.sprites);
+    }
 
 private:
     std::filesystem::path scene_;

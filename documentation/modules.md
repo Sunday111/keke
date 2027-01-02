@@ -65,4 +65,32 @@ The development target builds the player and editor. Build the CLI separately fo
 
 Every version 2 project has a static `<game>_editor_extension` implementing `EditorExtension`. Its factory returns `std::unique_ptr<EditorExtension>`. Register panels in `Configure(Editor&)`, once per editor instance. The project may select further resident modules in `editorModules`. Editor callbacks belong to the editor and expire before module shutdown.
 
-With hot reload enabled the editor watches gameplay sources and retries on the next edit or **Reload C++**. Successful reload refreshes Preview or restarts Play from the draft and current seed, preserving pause. Rebuild and restart for resident code, persistent component changes and module configuration changes.
+With hot reload enabled the editor watches gameplay sources and retries on the next edit or **Reload C++**. Successful reload refreshes Preview. During Play the default policy restarts from the draft and current seed, preserving pause. Rebuild and restart for resident code, persistent component changes and module configuration changes.
+
+## Replay during Play
+
+Choose Replay only for deterministic gameplay driven by the starting scene, seed
+and fixed-tick inputs. Keep external files unchanged. Avoid wall clocks, mutable
+globals, asynchronous work and direct I/O. Code loading, construction, tick
+replay and disposal of a candidate must leave the live game untouched. Defer
+effects such as audio and saves until activation. Activation, drawing, inspection
+and position queries must never change simulation results.
+
+With LLVM reload enabled, the editor records the exact gameplay input at each
+tick from the start of Play, even with Restart selected. It retains the starting
+scene and content root separately. The input limit is 32 MiB per run. A full
+or incomplete recording disables replay until the next fresh start. Replay
+also requires the source watcher and gameplay without declared service
+dependencies, since providers are shared with the live game.
+
+The engine advances a private candidate in batches with a 3 ms budget checked
+between ticks. A single slow tick can take longer. The editor prepares the HUD
+and authored visuals at the target tick, then checks resident dependencies
+asynchronously before activation. New edits supersede pending results. Cancel
+or a recoverable failure leaves the old game and recording available. A successful
+replay extends the same recording, so the next edit runs from the same starting
+point. There are no state snapshots or guarantees against native crashes.
+
+To try this, open a second game window, start Play in Switchyard and move
+while saving a change to movement speed. Pause, change the speed again and
+use **Reload C++**. Check both views at the same tick, then step once.
