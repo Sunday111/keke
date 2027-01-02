@@ -1436,7 +1436,7 @@ void Editor::RegisterPanel(std::string title, Panel draw)
 
 void Editor::Select(std::string_view id)
 {
-    if (state_->indices.contains(std::string(id))) state_->selection = id;
+    if (id.empty() || state_->indices.contains(std::string(id))) state_->selection = id;
 }
 
 void Editor::AppendDraftVisuals(Frame& frame) const

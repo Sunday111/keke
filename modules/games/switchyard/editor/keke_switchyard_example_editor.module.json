@@ -4,8 +4,7 @@
         "Public": [],
         "Private": [
             "keke_editor",
-            "keke_app",
-            "keke_switchyard_example"
+            "keke_app"
         ]
     }
 }

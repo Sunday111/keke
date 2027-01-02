@@ -222,5 +222,9 @@ private:
     ModuleContext game_view_;
     std::shared_ptr<Generation> gameplay_;
 };
-int RunProject(int argc, char** argv, Composition (*project)(), const std::function<int(Engine&)>& run);
+int RunProject(
+    int argc,
+    char** argv,
+    const std::function<Composition()>& project,
+    const std::function<int(Engine&)>& run);
 }  // namespace keke

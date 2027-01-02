@@ -1,6 +1,0 @@
-{
-    "ModuleType": "Executable",
-    "Dependencies": {
-        "Private": ["keke_scene"]
-    }
-}

@@ -4,6 +4,7 @@
     "Dependencies": {
         "Public": [
             "keke_scene",
+            "keke_module",
             "kiki"
         ],
         "Private": [

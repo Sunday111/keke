@@ -117,6 +117,31 @@ target_link_libraries(sample_cli PRIVATE Sound::Wrapper)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(diagnostic, result.stderr)
 
+    def test_editor(self):
+        cpu = self.root / "ordinary"
+        cpu.mkdir()
+        (cpu / "cpu.module.json").write_text("{}")
+        self.inventory.write_text(self.inventory.read_text().replace(
+            f"cpu\tSTATIC_LIBRARY\t{self.root}\t", f"cpu\tSTATIC_LIBRARY\t{cpu}\t"))
+        self.module("sample_editor_extension", kind="editor")
+        self.module("tools", kind="editor")
+        self.project()
+        path = self.root / "game.keke.json"
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"editorModules": ["tools"]}))
+        with self.inventory.open("a") as stream:
+            for target in ("sample_editor_extension", "tools"):
+                print(target, "STATIC_LIBRARY", self.root, "clock", sep="\t", file=stream)
+            print("sample_editor", "EXECUTABLE", self.root, "", sep="\t", file=stream)
+        configure(self.inventory)
+        commands = (self.root / "projects.cmake").read_text()
+        self.assertIn("cpu.module.json", commands)
+        self.assertIn("add_custom_target(sample_dev DEPENDS sample_player sample_editor)", commands)
+        self.assertIn("sample_editor PRIVATE sample clock sample_editor_extension tools)", commands)
+        for mode in ("cli", "player", "editor"):
+            source = (self.root / ("sample_" + mode) / "keke_project.hpp").read_text()
+            for target in ("tools", "sample_editor_extension"):
+                self.assertEqual("extensions.Bind(Make_" + target + ")" in source, mode == "editor")
+
     def test_invalid_graph(self):
         self.project("missing")
         with self.assertRaisesRegex(ValueError, "Missing module"):

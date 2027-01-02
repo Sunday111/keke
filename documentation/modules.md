@@ -33,15 +33,17 @@ Use the generated `keke_project.hpp` in the host entry point. Keep the engine al
 
 The resolver checks configured target edges and recognised desktop libraries. It rejects unresolved CMake generator expressions in the selected graph. Mark any new device provider with explicit desktop modes. Library names alone cannot identify every third-party device implementation.
 
-## Development launcher
+## Development executables
 
-Build `keke_launcher` and `keke_switchyard_example_player`. From the Keke checkout run
+From the Keke checkout run
 
 ```sh
-../build/bin/keke_launcher --game modules/games/switchyard/game.keke.json
+yae build keke_switchyard_example_dev
+../build/bin/keke_switchyard_example_editor
+../build/bin/keke_switchyard_example_player --manifest modules/games/switchyard/game.keke.json
 ```
 
-The launcher runs the adjacent player for the manifest game and forwards the remaining arguments. The default scene is relative to the manifest. Explicit scene and snapshot paths are relative to the caller. A packaged player uses its external content without a manifest.
+Both executables accept `--manifest`. The editor defaults to the project selected at build time. The default scene is relative to the manifest. Explicit scene and snapshot paths are relative to the caller. A packaged player uses its external content without a manifest.
 
 ## Session lifetime
 
@@ -56,3 +58,11 @@ For an opt-in LLVM check, enable `KEKE_HOT_RELOAD` and build `keke_switchyard_ex
 ```
 
 The host rejects a draft missing the yard, then publishes two successive replacements. Restore the status message and rebuild both executables afterwards.
+
+## Editor modules and gameplay reload
+
+The development target builds the player and editor. Build the CLI separately for headless use.
+
+Every version 2 project has a static `<game>_editor_extension` implementing `EditorExtension`. Its factory returns `std::unique_ptr<EditorExtension>`. Register panels in `Configure(Editor&)`, once per editor instance. The project may select further resident modules in `editorModules`. Editor callbacks belong to the editor and expire before module shutdown.
+
+With hot reload enabled the editor watches gameplay sources and retries on the next edit or **Reload C++**. Successful reload refreshes Preview or restarts Play from the draft and current seed, preserving pause. Rebuild and restart for resident code, persistent component changes and module configuration changes.

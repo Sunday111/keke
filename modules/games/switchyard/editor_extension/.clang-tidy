@@ -31,6 +31,6 @@ modernize-*,\
 -portability-avoid-pragma-once,\
 "
 WarningsAsErrors: '*'
-HeaderFilterRegex: '.*/keke_launcher/code/public/keke_launcher/.*'
+HeaderFilterRegex: '.*/modules/games/switchyard/editor_extension/code/public/.*'
 # Use clang-format
 FormatStyle: file

@@ -16,10 +16,10 @@ def targets(slug):
     editor = slug + "_editor"
     graph = ninja("-t", "graph", editor)
     objects = set(re.findall(r'label="([^"]+\.o)"', graph))
-    game = next((name for name in (slug + "_gameplay", slug)
-                 if any(f"/CMakeFiles/{name}.dir/" in obj for obj in objects)), None)
-    if not game:
-        raise RuntimeError("Cannot identify the gameplay target")
+    config = Path(editor + ".sources").read_text().splitlines()
+    game = config[1]
+    if not any(f"/CMakeFiles/{game}.dir/" in obj for obj in objects):
+        raise RuntimeError("Cannot identify the gameplay target. Rebuild and restart the editor.")
     gameplay = {obj for obj in objects if f"/CMakeFiles/{game}.dir/" in obj}
     return game, objects - gameplay, gameplay
 
@@ -31,7 +31,8 @@ def rebuild(slug, pid):
     def check():
         records = {block.split(": #deps ", 1)[0]: block.splitlines()
                    for block in ninja("-t", "deps").split("\n\n") if ": #deps " in block}
-        inputs = {"CMakeCache.txt"}
+        config = Path(slug + "_editor.sources")
+        inputs = {"CMakeCache.txt", config, *config.read_text().splitlines()[2:]}
         for obj in resident:
             record = records.get(obj)
             if not record or "(VALID)" not in record[0]:
