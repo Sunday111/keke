@@ -38,6 +38,18 @@ A sprite's world origin maps to the centre of a 1280 × 720 canvas. Each world u
 
 Mesh visuals use the game's perspective camera and the object's world position. OBJ geometry rotates around its authored origin. The camera uses a 60-degree vertical field of view. Box picking tests oriented extents. It does not intersect individual OBJ triangles.
 
+## Drawing a grid in gameplay
+
+In `Game::Draw`, specify a centre, length, colour and optional thickness in canvas units. This draws a grid with 40-unit cells.
+
+```cpp
+const keke::Color ink{0.2f, 0.6f, 0.4f, 1};
+for (int x = 40; x < 1280; x += 40) frame.VerticalLine({static_cast<float>(x), 360}, 720, ink);
+for (int y = 40; y < 720; y += 40) frame.HorizontalLine({640, static_cast<float>(y)}, 1280, ink);
+```
+
+Thickness defaults to one canvas unit. Each view rounds the projected thickness to whole render-target pixels, with a minimum of one, and snaps the edges across the line. Length and clipping follow the ordinary canvas transform. Non-positive lengths or thicknesses draw nothing. Lines share sprite draw order, so draw the board first and the pieces last. Use ordinary sprites for artwork that needs fractional edges. A fixed-resolution image may still lose detail when displayed at a smaller size.
+
 ## Graphics settings
 
 In **Project Settings** → **Rendering**, check the active device and the reason each feature is enabled or disabled. The panel validates your draft against the current device. A different backend may support a different set of features.

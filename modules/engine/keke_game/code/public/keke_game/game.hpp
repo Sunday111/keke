@@ -173,6 +173,12 @@ struct Box
 
     [[nodiscard]] Basis Model() const { return axes.Compose(Basis::Planar(yaw)).Scaled(size); }
 };
+enum class LineAxis
+{
+    None,
+    Horizontal,
+    Vertical
+};
 struct Sprite
 {
     V2 center, size;
@@ -181,6 +187,7 @@ struct Sprite
     std::filesystem::path texture{};
     AssetRoot asset_root = AssetRoot::Content;
     V2 axis_x{1, 0}, axis_y{0, 1};
+    LineAxis line = LineAxis::None;
     [[nodiscard]] Basis Model() const
     {
         return Basis{{axis_x, 0}, {axis_y, 0}, {0, 0, 1}}.Compose(Basis::Planar(angle)).Scaled({size, 1});
@@ -199,6 +206,23 @@ struct Frame
     std::vector<Sprite> sprites;
     std::vector<Label> labels;
     std::filesystem::path scene_root{};
+
+    void HorizontalLine(V2 center, float length, Color color, float thickness = 1)
+    {
+        if (length > 0 && thickness > 0)
+        {
+            sprites.push_back(
+                {.center = center, .size = {length, thickness}, .color = color, .line = LineAxis::Horizontal});
+        }
+    }
+    void VerticalLine(V2 center, float length, Color color, float thickness = 1)
+    {
+        if (length > 0 && thickness > 0)
+        {
+            sprites.push_back(
+                {.center = center, .size = {thickness, length}, .color = color, .line = LineAxis::Vertical});
+        }
+    }
 };
 enum class Outcome
 {

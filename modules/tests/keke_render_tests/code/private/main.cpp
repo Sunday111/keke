@@ -212,6 +212,149 @@ void CheckCorners(const klvk::rhi::Graphics::Capture& image, u32 bar)
     }
 }
 
+using Size = edt::Vec2<u32>;
+using Capture = klvk::rhi::Graphics::Capture;
+
+void CheckGrid(const Capture& image, const ViewTransform& view)
+{
+    const auto canvas = FitCanvas(image.size.Cast<float>());
+    const auto scale = canvas.size / V2{1280, 720};
+    const auto project = [&](V2 p)
+    {
+        return canvas.position + view.Project(p) * scale;
+    };
+    const auto middle = project({640, 360});
+    const auto ink = std::array{true, true, true};
+    const auto cover = middle.Cast<u32>();
+    Require(Sample(image, cover) == std::array{false, false, true}, "Sprite did not cover grid");
+    for (size_t axis : {0u, 1u})
+    {
+        const auto along = 1 - axis;
+        const int count = axis == 0 ? 11 : 6;
+        for (int i = -count; i <= count; ++i)
+        {
+            const auto thickness = i == count ? 4.f : 1.f;
+            const auto width = std::max(1.f, std::round(scale[axis] * view.zoom * thickness));
+            const float center = middle[axis] + static_cast<float>(i) * 40.f * scale[axis] * view.zoom;
+            Size probe{};
+            probe[along] = static_cast<u32>(middle[along] + 20 * scale[along] * view.zoom);
+            probe[axis] = static_cast<u32>(center) - 3;
+            while (probe[axis] < static_cast<u32>(center) + 2 && Sample(image, probe) != ink) ++probe[axis];
+            const auto first = probe[axis];
+            const auto last = first + static_cast<u32>(width);
+            Require(std::abs(static_cast<float>(first) + width * .5f - center) <= .5001f, "Missing or displaced line");
+            if (i != count && (image.size == Size{1280, 720} || image.size == Size{896, 504}))
+            {
+                Require(first == static_cast<u32>(center), "Inconsistent line spacing");
+            }
+            probe[axis] = last;
+            Require(Sample(image, probe) != ink, "Line too wide");
+            for (u32 n = 0; n < image.size[along]; ++n)
+            {
+                Size p{};
+                p[along] = n;
+                const float pos = static_cast<float>(n) + .5f;
+                const bool inside = pos >= canvas.position[along] && pos < canvas.position[along] + canvas.size[along];
+                if (i == 0 && std::abs(pos - middle[along]) < 12 * scale[along] * view.zoom + 1) continue;
+                for (p[axis] = first; p[axis] < last; ++p[axis])
+                {
+                    Require((Sample(image, p) == ink) == inside, "Grid discontinuity or clipping error");
+                }
+            }
+        }
+    }
+}
+
+class GridTest final : public klvk::Application
+{
+public:
+    explicit GridTest(Size size) : size_(size) {}
+    Capture image;
+    bool second_checked{};
+
+private:
+    [[nodiscard]] klvk::rhi::Requirements GetGraphicsRequirements() const override { return Renderer::Requirements(); }
+    void Initialize() override
+    {
+        klvk::Application::Initialize();
+        SetClearColor(Renderer::Background);
+        renderer_.emplace(*this);
+        target_ = device_.CreateTarget(size_, klvk::rhi::Target::RGBA8Depth);
+        second_ = device_.CreateTarget({803, 601}, klvk::rhi::Target::RGBA8Depth);
+        frame_.HorizontalLine({}, 0, {});
+        frame_.VerticalLine({}, 1, {}, -1);
+        Require(frame_.sprites.empty(), "Empty line submitted");
+        for (int x = 200; x < 1080; x += 40)
+        {
+            frame_.VerticalLine({static_cast<float>(x), 360}, 2000, {1, 1, 1, 1});
+        }
+        for (int y = 120; y < 600; y += 40)
+        {
+            frame_.HorizontalLine({640, static_cast<float>(y)}, 2000, {1, 1, 1, 1});
+        }
+        frame_.VerticalLine({1080, 360}, 2000, {1, 1, 1, 1}, 4);
+        frame_.HorizontalLine({640, 600}, 2000, {1, 1, 1, 1}, 4);
+        frame_.sprites.push_back({.center = {640, 360}, .size = {24, 24}, .color = {0, 0, 1, 1}});
+        frame_.sprites.push_back(
+            {.center = {80, 60}, .size = {0, 20}, .color = {1, 0, 0, 1}, .line = LineAxis::Vertical});
+        frame_.sprites.push_back({.center = {80, 60}, .size = {.1f, 20}, .color = {1, 0, 0, 1}});
+    }
+    void BeforeSwapchainRender() override
+    {
+        const ViewTransform view{.offset = {93.25f, 48.5f}, .zoom = .85f};
+        renderer_->DrawTarget(frame_, second_, view);
+        device_.CaptureTarget(
+            second_,
+            [this, view](const Capture& shot)
+            {
+                CheckGrid(shot, view);
+                second_checked = true;
+            });
+        renderer_->DrawTarget(frame_, target_);
+        device_.CaptureTarget(target_, [this](Capture shot) { image = std::move(shot); });
+    }
+    void Tick() override { renderer_->Display(frame_, FitCanvas(GetUi().Size())); }
+    Frame frame_;
+    klvk::rhi::Graphics device_{*this};
+    Size size_;
+    klvk::rhi::Texture target_, second_;
+    std::optional<Renderer> renderer_;
+};
+
+void CompareGrid(klvk::rhi::Backend backend, const fs::path& dir)
+{
+    for (auto size : {Size{1042, 586}, Size{896, 504}, Size{1280, 720}, Size{1920, 1080}, Size{853, 619}})
+    {
+        klvk::RunArguments args;
+        args.api = backend;
+        auto& run = args.config.emplace();
+        run.presentation = klvk::Presentation::Offscreen;
+        run.framebuffer_size = size;
+        run.exit.frame = 1;
+        const auto path = dir / (std::to_string(size.x()) + ".png");
+        run.captures.push_back({.frame = 1, .time_ns = {}, .path = path, .include_ui = true});
+        GridTest app(size);
+        app.RunWithArguments(std::move(args));
+        Require(app.image.size == size && app.second_checked, "Missing grid capture");
+        CheckGrid(app.image, {});
+        if (size.x() == 1280)
+        {
+            for (auto x : {79u, 80u})
+            {
+                Require(!Sample(app.image, {x, 60})[0], "Empty line or subpixel rectangle expanded");
+            }
+        }
+        std::vector<u8> encoded;
+        klvk::Filesystem::ReadFile(path, encoded);
+        const auto screen = klvk::DecodeImage(encoded, klvk::PixelFormat::RGBA8);
+        Require(screen && screen->size == size, "Missing grid display");
+        for (size_t i = 0; i < app.image.rgba.size(); ++i)
+        {
+            if (i % 4 != 3) Require(screen->pixels[i] == app.image.rgba[i], "Grid display and target differ");
+        }
+    }
+}
+
 class ImageTest final : public klvk::Application
 {
 public:
@@ -404,6 +547,7 @@ void ExerciseRenderer(klvk::rhi::Backend backend, const fs::path& output)
     fs::copy_file(dir / "panel.obj", dir / "level" / "panel.obj");
     klvk::Filesystem::WriteFile(dir / "level" / "blue.ppm", klvk::AsBytes("P6\n1 1\n255\n\377\377\001"));
     CompareImages(backend, dir);
+    CompareGrid(backend, dir);
     const auto capture = dir / "shot.png";
     klvk::RunArguments args;
     args.api = backend;
