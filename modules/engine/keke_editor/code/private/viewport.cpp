@@ -44,8 +44,10 @@ void Viewport::Resize(Size size)
         Surface next;
         next.target = gpu_->CreateTarget(size, klvk::rhi::Target::RGBA8Depth);
         gpu_->RenderTarget(next.target, {}, false, [] {});
-        next.registration =
-            std::make_unique<klvk::RegisteredUiTexture>(gpu_->GetApplication().GetUiRenderer(), next.target);
+        next.registration = std::make_unique<klvk::RegisteredUiTexture>(
+            gpu_->GetApplication().GetUiRenderer(),
+            next.target,
+            klvk::UiSampler{.minification = klvk::UiSampler::Filter::Linear, .wide_minification = true});
         surface_.registration.reset();
         surface_ = std::move(next);
     }
