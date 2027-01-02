@@ -24,7 +24,7 @@ def targets(slug):
     return game, objects - gameplay, gameplay
 
 
-def rebuild(slug, pid):
+def rebuild(slug, pid, check_only=False):
     game, resident, _ = targets(slug)
     built = Path(f"/proc/{pid}/exe").stat().st_mtime_ns
 
@@ -44,6 +44,8 @@ def rebuild(slug, pid):
                 raise RuntimeError(f"Rebuild and restart the editor. Changed input: {path}")
 
     check()
+    if check_only:
+        return
     subprocess.run(["ninja", game], stdout=sys.stderr, check=True)
     # Ninja may regenerate its graph when sources are added, removed or renamed.
     current_game, current_resident, gameplay = targets(slug)
@@ -62,6 +64,6 @@ def rebuild(slug, pid):
 
 if __name__ == "__main__":
     try:
-        rebuild(sys.argv[1], int(sys.argv[2]))
+        rebuild(sys.argv[1], int(sys.argv[2]), sys.argv[3:] == ["--check-only"])
     except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

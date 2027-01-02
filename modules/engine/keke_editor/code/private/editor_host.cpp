@@ -51,6 +51,8 @@ public:
 #ifdef KEKE_HOT_RELOAD
     ~EditorHost() override
     {
+        replay_.reset();
+        if (check_.valid()) check_.wait();
         if (build_.valid()) build_.wait();
         game_.reset();
     }
@@ -72,21 +74,107 @@ private:
         notice_until_ = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     }
 
-    void StartBuild()
+    using Clock = std::chrono::steady_clock;
+    std::future<void> check_;
+    std::optional<std::uint64_t> requested_run_;
+    bool requested_replay_{};
+
+    std::string_view ReplayReason() const
     {
+        if (!game_) return {};
+        if (!watcher_) return "Replay needs the gameplay source watcher";
+        if (auto reason = engine_.ReplayUnavailable(); !reason.empty()) return reason;
+        return history_.Unavailable();
+    }
+
+    void Notice(std::string message)
+    {
+        std::cerr << message << '\n';
+        reload_message_ = std::move(message);
+        if (reload_message_.ends_with('\n')) reload_message_.pop_back();
+        if (reload_message_.contains('\n')) reload_message_ = "Reload failed. See terminal for build diagnostics.";
+        notice_until_ = Clock::now() + std::chrono::seconds(5);
+    }
+
+    bool Eligible()
+    {
+        if (!requested_replay_) return true;
+        const auto reason = ReplayReason();
+        if (reason.empty()) return true;
+        editor_->offer_restart = true;
+        Notice("Replay unavailable. " + std::string(reason));
+        return false;
+    }
+
+    void StartBuild(bool restart_once)
+    {
+        retry_ = false;
+        if (watcher_) watcher_->Started();
+        requested_run_ = run_id_;
+        requested_replay_ = game_ && editor_->replay && !restart_once;
+        if (!Eligible()) return;
         build_ = std::async(
             std::launch::async,
             [slug = slug_, target = target_] { return std::make_unique<GameplayCode>(slug, target); });
-        retry_ = false;
-        if (watcher_) watcher_->Started();
         notice_until_ = {};
     }
 
-    void UpdateReload()
+    void FinishBuild()
     {
-        const auto now = std::chrono::steady_clock::now();
-        // Check readiness first so the subsequent poll includes edits made throughout the build.
-        const bool ready = build_.valid() && build_.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+        std::shared_ptr<GameplayCode> next = build_.get();
+        if (!Eligible()) return;
+        auto factory = [&]
+        {
+            return std::unique_ptr<GameModule>(next->module());
+        };
+        if (requested_replay_)
+        {
+            Freeze(engine_, next, factory);
+            return;
+        }
+        const auto& draft = editor_->Draft();
+        Validate(draft);
+        Frame test;
+        auto candidate =
+            engine_.PrepareReplacement(next, factory, test, draft, seed_, game_ ? GameMode::Play : GameMode::Preview);
+        if (game_)
+        {
+            BeginPlay(draft, std::move(candidate));
+        }
+        else
+        {
+            editor_->AppendDraftVisuals(test);
+            host_.activate(*candidate);
+            preview_ = std::move(candidate);
+            preview_version_ = editor_->Version();
+            frame_ = std::move(test);
+        }
+        error_.clear();
+        Notice(std::string("C++ reloaded (") + (game_ ? (paused_ ? "Paused" : "Play") : "Preview") + ")");
+    }
+
+    void CatchUp()
+    {
+        if (check_.valid()) return;
+        const auto deadline = Clock::now() + std::chrono::milliseconds(3);
+        do
+        {
+            if (AdvanceReplay(1))
+            {
+                check_ = std::async(std::launch::async, [slug = slug_] { RunGameplayBuild(slug, true); });
+                return;
+            }
+        } while (Clock::now() < deadline);
+    }
+
+    void UpdateReload(Action action)
+    {
+        using namespace std::chrono_literals;
+        auto& editor = *editor_;
+        // Observe readiness before draining source events, including edits during the last batch.
+        const bool ready = build_.valid() && build_.wait_for(0s) == std::future_status::ready;
+        const bool checked = check_.valid() && check_.wait_for(0s) == std::future_status::ready;
+        const auto now = Clock::now();
         try
         {
             if (watcher_) watcher_->Poll(now);
@@ -94,72 +182,80 @@ private:
         catch (const std::exception& ex)
         {
             DisableWatcher(ex);
+            replay_.reset();
+            requested_run_.reset();
         }
         const bool pending = watcher_ && watcher_->Pending();
-        const bool blocked = editor_->external_player || editor_->HasPrefabConflicts();
-        if (ready && (pending || blocked))
-        {
-            // Never hold a checked result across a guard. Resident inputs can change while we wait.
-            build_ = {};
-            retry_ = blocked;
-        }
-        else if (ready)
-        {
-            FinishBuild();
-        }
-        if (!build_.valid() && !blocked && (pending ? watcher_->Due(now) : retry_))
-        {
-            StartBuild();
-        }
-        using State = Editor::ReloadState;
-        editor_->reload_state = retry_ || (watcher_ && watcher_->Pending()) ? State::Pending
-                                : build_.valid()                            ? State::Building
-                                                                            : State::Idle;
-    }
-
-    void FinishBuild()
-    {
-        std::shared_ptr<GameplayCode> next;
+        const bool blocked = editor.external_player || editor.HasPrefabConflicts();
+        const bool stale = requested_run_ != run_id_;
+        if (stale) retry_ = false;
         try
         {
-            next = build_.get();
-            if (editor_->HasPrefabConflicts()) throw std::runtime_error("Resolve prefab conflicts before reloading");
-            const auto& draft = editor_->Draft();
-            Validate(draft);
-            if (editor_->external_player) throw std::runtime_error("Stop the external player before reloading");
-            const auto mode = game_ ? GameMode::Play : GameMode::Preview;
-            Frame test;
-            auto candidate = engine_.PrepareReplacement(
-                next,
-                [&] { return std::unique_ptr<GameModule>(next->module()); },
-                test,
-                draft,
-                seed_,
-                mode);
-            if (game_)
+            if (replay_ && (pending || blocked || stale || action == Action::CancelReplay || close_))
             {
-                BeginPlay(draft, std::move(candidate));
+                replay_.reset();
+                Notice(pending ? "Replay superseded by a source edit" : "Replay cancelled");
             }
-            else
+            if (checked)
             {
-                editor_->AppendDraftVisuals(test);
-                host_.activate(*candidate);
-                preview_ = std::move(candidate);
-                preview_version_ = editor_->Version();
-                frame_ = std::move(test);
+                if (replay_)
+                {
+                    check_.get();
+                    PublishReplay();
+                    ++editor.Views().draws;
+                    error_.clear();
+                    Notice("Replayed through tick " + std::to_string(tick_));
+                }
+                else
+                {
+                    check_ = {};
+                }
             }
-            error_.clear();
-            reload_message_ = "C++ reloaded";
-            std::cerr << "C++ reloaded (" << (game_ ? (paused_ ? "Paused" : "Play") : "Preview") << ")\n";
+            else if (replay_)
+            {
+                CatchUp();
+            }
+            if (ready)
+            {
+                if (pending || blocked || stale || close_)
+                {
+                    build_ = {};
+                    retry_ = blocked && !stale;
+                }
+                else
+                {
+                    FinishBuild();
+                }
+            }
+            const bool manual = action == Action::ReloadCode || action == Action::RestartOnce;
+            if (!build_.valid() && !check_.valid() && !replay_ && !blocked && !close_ &&
+                (manual || (pending ? watcher_->Due(now) : retry_)))
+            {
+                StartBuild(action == Action::RestartOnce);
+            }
         }
         catch (const std::exception& ex)
         {
-            std::cerr << ex.what() << '\n';
-            reload_message_ = std::string("Reload failed. ") + ex.what();
-            if (reload_message_.ends_with('\n')) reload_message_.pop_back();
-            if (reload_message_.contains('\n')) reload_message_ = "Reload failed. See terminal for build diagnostics.";
+            replay_.reset();
+            Notice(std::string("Reload failed. ") + ex.what());
         }
-        notice_until_ = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    }
+
+    void ReloadControls()
+    {
+        auto& editor = *editor_;
+        using State = Editor::ReloadState;
+        editor.reload_state = replay_                                       ? State::Replaying
+                              : retry_ || (watcher_ && watcher_->Pending()) ? State::Pending
+                              : (build_.valid() || check_.valid())          ? State::Building
+                                                                            : State::Idle;
+        editor.replay_reason = ReplayReason();
+        if (replay_)
+        {
+            editor.replay_progress =
+                check_.valid() ? "Checking build..."
+                               : "Replay " + std::to_string(replay_->game->Cursor()) + "/" + std::to_string(tick_);
+        }
     }
 #endif
 
@@ -262,6 +358,9 @@ private:
     }
     void Stop()
     {
+#ifdef KEKE_HOT_RELOAD
+        editor_->offer_restart = false;
+#endif
         EndPlay();
         paused_ = false;
     }
@@ -306,7 +405,7 @@ private:
     {
         const auto size = GetUi().Size();
 #ifdef KEKE_HOT_RELOAD
-        UpdateReload();
+        ReloadControls();
 #endif
         auto& editor = *editor_;
         bool close_requested = false;
@@ -398,7 +497,8 @@ private:
                 break;
             case Action::ReloadCode:
 #ifdef KEKE_HOT_RELOAD
-                if (!build_.valid()) StartBuild();
+            case Action::RestartOnce:
+            case Action::CancelReplay:
 #endif
                 break;
             case Action::RunPlayer:
@@ -441,6 +541,12 @@ private:
                     std::chrono::nanoseconds{GetLastFrameDurationNanoseconds()},
                     paused_,
                     action);
+            }
+#ifdef KEKE_HOT_RELOAD
+            UpdateReload(action);
+#endif
+            if (game_)
+            {
                 if (need_frame_)
                 {
                     Extract(*game_);

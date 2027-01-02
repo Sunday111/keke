@@ -69,6 +69,11 @@ public:
         }
     }
 
+    [[nodiscard]] std::shared_ptr<const std::pmr::vector<Input>> Inputs() const
+    {
+        if (!run_) return {};
+        return {run_, &run_->samples};
+    }
     [[nodiscard]] const Recording* Run() const { return run_.get(); }
     [[nodiscard]] std::string_view Unavailable() const { return reason_; }
 

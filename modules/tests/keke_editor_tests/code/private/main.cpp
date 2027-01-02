@@ -252,6 +252,189 @@ void TestCamera()
 }
 
 #ifdef KEKE_HOT_RELOAD
+class MovingModule final : public GameModule
+{
+public:
+    struct Actor final : Game
+    {
+        int x{};
+        int speed{};
+        bool fail{};
+        void Tick(const Input& input) override
+        {
+            if (fail) throw std::runtime_error("rejected movement");
+            if (input.Down(Key::D)) x += speed;
+            if (input.Pressed(Key::Space)) x += 10;
+        }
+        void Draw(Frame& frame) const override { frame.labels.push_back({.position = {}, .text = std::to_string(x)}); }
+        [[nodiscard]] Status Inspect() const override
+        {
+            return {.outcome = Outcome::Running, .score = x, .message = {}};
+        }
+        [[nodiscard]] std::optional<V3> PositionOf(std::string_view) const override
+        {
+            return V3{static_cast<float>(x), 0, 0};
+        }
+    };
+    explicit MovingModule(int speed) : speed_(speed) {}
+    [[nodiscard]] TypeId GetTypeId() const noexcept override
+    {
+        return TypeId::Create("F1C7D23B-CC12-4FBA-A9AA-3923A9EBD120");
+    }
+    std::unique_ptr<Game> CreateGame(const Scene&, SessionContext&) override
+    {
+        auto actor = std::make_unique<Actor>();
+        actor->speed = speed_;
+        actor->fail = speed_ == 0;
+        return actor;
+    }
+
+private:
+    int speed_;
+};
+
+void TestReplay()
+{
+    using namespace std::chrono_literals;
+    struct Host final : EditorApplication
+    {
+        using Application::asset_root_;
+        using Application::DroppedTicks;
+        using Application::frame_;
+        using Application::game_;
+        using Application::tick_;
+        using EditorApplication::AdvanceReplay;
+        using EditorApplication::BeginPlay;
+        using EditorApplication::EditorApplication;
+        using EditorApplication::EndPlay;
+        using EditorApplication::Freeze;
+        using EditorApplication::history_;
+        using EditorApplication::PublishReplay;
+        using EditorApplication::replay_;
+        using EditorApplication::run_id_;
+        using EditorApplication::UpdatePlay;
+    };
+    for (const auto speed : {2, 0, -1})
+    {
+        Driver d;
+        d.Click("Add Viewport");
+        d.Click("Play");
+        auto& views = d.editor.Views();
+        auto& ui = d.ui;
+        Engine engine({.gameplay = [] { return std::make_unique<MovingModule>(1); }});
+        auto source = engine.Host();
+        Host host(source);
+        host.asset_root_ = d.fixture.root;
+        auto draft = d.editor.Draft();
+        draft.objects.front().visual = Visual{.asset = "lamp.ppm"};
+        host.BeginPlay(draft, source.factory(draft, 7, GameMode::Play));
+        const auto original = host.run_id_;
+        const auto update = [&](auto elapsed)
+        {
+            ui.BeginFrame(d.size, .01f);
+            auto action = d.editor.Draw(ui, d.size, true, false, {}, &d.frame);
+            host.UpdatePlay(views, ui, elapsed, false, action);
+            views.FinishInput(ui);
+            ui.EndFrame();
+        };
+        const auto canvas = views.InputView()->canvas;
+        ui.Move(canvas.position + canvas.size * .5f);
+        ui.Keyboard(kiki::Key::D, true);
+        update(1s);
+        ui.Keyboard(kiki::Key::Space, true);
+        ui.Keyboard(kiki::Key::Space, false);
+        update(10ms);
+        Check(host.tick_ == 5 && host.DroppedTicks() == 55, "Pre-freeze clock");
+        host.Freeze(engine, std::make_shared<int>(0), [&] { return std::make_unique<MovingModule>(speed); });
+        ui.Keyboard(kiki::Key::D, false);
+        ui.Keyboard(kiki::Key::W, true);
+        ui.Move(canvas.position + canvas.size * .6f);
+        update(3s);
+        if (speed == 0)
+        {
+            try
+            {
+                (void)host.AdvanceReplay(1);
+                Check(false, "Failed tick accepted");
+            }
+            catch (const std::runtime_error& e)
+            {
+                Check(std::string_view(e.what()) == "rejected movement", "Unexpected error");
+            }
+            host.replay_.reset();
+        }
+        else
+        {
+            Check(!host.AdvanceReplay(2), "Premature replay");
+            update(2s);
+            Check(host.tick_ == 5 && host.game_->Inspect().score == 5, "Published partial replay");
+            if (speed < 0)
+            {
+                host.replay_.reset();
+            }
+            else
+            {
+                Check(host.AdvanceReplay(3), "Replay stalled");
+                host.PublishReplay();
+                Check(
+                    host.frame_.labels.front().text == "10" && host.frame_.sprites.at(0).center == V2{1440, 360},
+                    "Private HUD or authored sprite");
+            }
+        }
+        update(1s);
+        update(6ms);
+        Check(host.tick_ == 5 && host.DroppedTicks() == 55, "Frozen time or lost remainder");
+        update(1ms);
+        const auto& input = host.history_.Run()->samples.at(5);
+        Check(
+            host.tick_ == 6 && input.Pressed(Key::Space) && input.Released(Key::Space) && input.Released(Key::D) &&
+                !input.Down(Key::W) && input.delta == V2{},
+            "Lost pending input or stale movement");
+        Check(host.game_->Inspect().score == (speed == 2 ? 20 : 15), "Wrong first live tick");
+        update(17ms);
+        Check(host.tick_ == 7 && !host.history_.Run()->samples.back().Pressed(Key::Space), "Repeated pending tap");
+        try
+        {
+            host.Freeze(
+                engine,
+                std::make_shared<int>(0),
+                []() -> std::unique_ptr<GameModule> { throw std::runtime_error("rejected construction"); });
+            Check(false, "Failed factory accepted");
+        }
+        catch (const std::runtime_error& e)
+        {
+            Check(std::string_view(e.what()) == "rejected construction", "Unexpected factory error");
+        }
+        ui.Move(canvas.position + canvas.size * .7f);
+        update(2s);
+        update(17ms);
+        Check(host.tick_ == 8 && host.history_.Run()->samples.back().delta == V2{}, "Motion across rejected freeze");
+        host.Freeze(engine, std::make_shared<int>(0), [] { return std::make_unique<MovingModule>(3); });
+        ui.Move(views.items.front().canvas.position + views.items.front().canvas.size * .5f);
+        ui.Mouse(kiki::ButtonId::Left, true);
+        update(2s);
+        Check(!views.InputView(), "Frozen Scene focus");
+        host.EndPlay();
+        host.BeginPlay(draft, source.factory(draft, 7, GameMode::Play));
+        Check(!host.replay_ && original != host.run_id_ && host.history_.Run()->samples.empty(), "Stop reused old run");
+    }
+    Driver d;
+    Check(!d.editor.replay, "Replay must be opt-in");
+    d.Click("Restart");
+    d.Click("Use Replay");
+    Check(d.editor.replay, "Replay not selected");
+    d.editor.replay_reason = "Input history is full";
+    d.editor.offer_restart = true;
+    d.Draw(true);
+    Check(
+        d.Click("Reload and Restart", true) == Action::RestartOnce && d.editor.replay,
+        "One-shot restart changed policy");
+    d.editor.reload_state = Editor::ReloadState::Replaying;
+    d.ui.Keyboard(kiki::Key::F6, true);
+    Check(d.Draw(true) == Action::None, "Paused during catch-up");
+    Check(d.Click("Cancel", true) == Action::CancelReplay, "Missing replay cancellation");
+}
+
 void TestHistory(bool several)
 {
     using namespace std::chrono_literals;
@@ -751,6 +934,7 @@ void Test()
         "Missing draft edit");
     Check(Revision(LoadScene(d.fixture.file, context)) == revision, "Inspector modified disk");
 #ifdef KEKE_HOT_RELOAD
+    TestReplay();
     TestHistory(false);
     TestHistory(true);
     TestGameplayWatcher();

@@ -37,9 +37,10 @@ target_link_libraries(sample_editor PRIVATE keke_editor sample_gameplay)
             run("cmake", "-S", root, "-B", build, "-G", "Ninja", "-DKEKE_HOT_RELOAD=ON")
             run("ninja", "-C", build, "sample_editor")
             with subprocess.Popen([build / "sample_editor"], stdin=subprocess.PIPE) as editor:
-                def reload(*, succeeds=True):
+                def reload(*, succeeds=True, check_only=False):
                     result = subprocess.run(
-                        [sys.executable, EDITOR / "rebuild.py", "sample", str(editor.pid)],
+                        [sys.executable, EDITOR / "rebuild.py", "sample", str(editor.pid),
+                         *(["--check-only"] if check_only else [])],
                         cwd=build, text=True, capture_output=True,
                     )
                     if not succeeds:
@@ -51,6 +52,12 @@ target_link_libraries(sample_editor PRIVATE keke_editor sample_gameplay)
 
                 try:
                     self.assertEqual(reload(), {"game.cpp.o"})
+                    output = build / f"gameplay-{editor.pid}.o"
+                    output.unlink()
+                    (game / "game.cpp").write_text("invalid C++")
+                    self.assertEqual(reload(check_only=True), set())
+                    self.assertFalse(output.exists())
+                    (game / "game.cpp").write_text("int game() { return 1; }")
                     nested = game / "nested"
                     nested.mkdir()
                     extra = nested / "extra.cpp"
@@ -72,6 +79,7 @@ target_link_libraries(sample_editor PRIVATE keke_editor sample_gameplay)
                     editor = subprocess.Popen([build / "sample_editor"], stdin=subprocess.PIPE)
                     self.assertEqual(reload(), {"moved.cpp.o"})
                     (root / "resident.cpp").write_text("int resident() { return 2; }")
+                    reload(succeeds=False, check_only=True)
                     reload(succeeds=False)
                 finally:
                     editor.communicate()

@@ -24,5 +24,5 @@ public:
     virtual Changes Poll(bool (*accept)(const std::filesystem::path&)) = 0;
 };
 
-std::string RunGameplayBuild(std::string_view slug);
+std::string RunGameplayBuild(std::string_view slug, bool check_only = false);
 }  // namespace keke

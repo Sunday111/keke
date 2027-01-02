@@ -27,6 +27,43 @@ Application::Application(GameHost host) : host_(std::move(host))
                 last_cursor_.reset();
             }));
 }
+namespace
+{
+using K = kiki::Key;
+constexpr std::array keys{
+    K::W,
+    K::A,
+    K::S,
+    K::D,
+    K::UpArrow,
+    K::DownArrow,
+    K::LeftArrow,
+    K::RightArrow,
+    K::Space,
+    K::E,
+    K::R,
+    K::Num1,
+    K::Num2,
+    K::Num3,
+    K::Num4,
+    K::M,
+    K::G,
+    K::RightCtrl,
+    K::P};
+static_assert(keys.size() == static_cast<size_t>(Key::Mouse));
+}  // namespace
+
+void Application::TrackReleases(const kiki::Context& ui)
+{
+    auto& input = ticks_.Pending();
+    for (size_t i = 0; i < keys.size(); ++i)
+    {
+        if (!ui.KeyDown(keys[i]) || ui.KeyPressed(keys[i])) input.Set(static_cast<Key>(i), false);
+    }
+    constexpr auto left = kiki::ButtonId::Left;
+    if (!ui.MouseDown(left) || ui.MouseReleasePosition(left) || ui.MouseClicked(left)) input.Set(Key::Mouse, false);
+}
+
 int Application::Launch(int argc, char** argv, std::string_view slug)
 {
     bool report_project_error = false;
@@ -165,11 +202,19 @@ void Application::Start(const Scene& scene, const GameFactory& factory)
     Validate(scene);
     ResetGame(scene, InstantiateGame(factory, scene, seed_, GameMode::Play));
 }
+void Application::PrepareVisuals(
+    Frame& extras,
+    VisualOwners& owners,
+    const Scene& scene,
+    const std::filesystem::path& root)
+{
+    AppendVisuals(extras, scene, root, &owners, ResolveVisualAssets(scene, root));
+}
 void Application::ResetGame(const Scene& scene, std::unique_ptr<Game> game)
 {
     Frame extras;
     VisualOwners owners;
-    AppendVisuals(extras, scene, asset_root_, &owners, ResolveVisualAssets(scene, asset_root_));
+    PrepareVisuals(extras, owners, scene, asset_root_);
     if (host_.activate) host_.activate(*game);
     extras_ = std::move(extras);
     owners_ = std::move(owners);
@@ -240,28 +285,6 @@ const Input& Application::SampleInput(kiki::Rect canvas, const kiki::ImageRegion
     {
         last_cursor_.reset();
     }
-    using K = kiki::Key;
-    constexpr std::array keys{
-        K::W,
-        K::A,
-        K::S,
-        K::D,
-        K::UpArrow,
-        K::DownArrow,
-        K::LeftArrow,
-        K::RightArrow,
-        K::Space,
-        K::E,
-        K::R,
-        K::Num1,
-        K::Num2,
-        K::Num3,
-        K::Num4,
-        K::M,
-        K::G,
-        K::RightCtrl,
-        K::P};
-    static_assert(keys.size() == static_cast<size_t>(Key::Mouse));
     auto route = [&](Key key, bool pressed, bool down)
     {
         if (pressed)
@@ -294,20 +317,7 @@ void Application::Extract(const Game& game)
     game.Draw(frame_);
     if (&game == game_.get())
     {
-        frame_.scene_root = extras_.scene_root;
-        for (size_t i = 0; i < owners_.meshes.size(); ++i)
-        {
-            if (auto position = game.PositionOf(owners_.meshes[i])) extras_.boxes[i].center = *position;
-        }
-        for (size_t i = 0; i < owners_.sprites.size(); ++i)
-        {
-            if (auto position = game.PositionOf(owners_.sprites[i]))
-            {
-                extras_.sprites[i].center = SpritePosition(*position);
-            }
-        }
-        frame_.boxes.append_range(extras_.boxes);
-        frame_.sprites.append_range(extras_.sprites);
+        AddVisuals(frame_, extras_, owners_, game);
     }
 }
 void Application::Tick()
