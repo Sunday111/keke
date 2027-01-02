@@ -359,6 +359,58 @@ def check_diagnostics(executable, scene, directory, graphics):
         raise AssertionError("Switchyard should respond only to the exposed lever click")
 
 
+def check_grid(editor, source, directory, graphics):
+    """Check Snake dividers in the composited window, including a floating half-size image."""
+    root = directory / "grid"
+    local = root / ".keke/local"
+    local.mkdir(parents=True)
+    scene = root / "scene.json"
+    data = json.loads(source.read_text())
+    data["objects"][0]["properties"].update(grid=2, scanlines=0, palette=1)
+    scene.write_text(json.dumps(data))
+    request = root / "request.json"
+    for width in (1280, 1920):
+        reference = None
+        for shown in (width, 1042, 1043, width // 2, width // 2 + 1, width // 2 + 2):
+            target = root / f"board-{width}-{shown}.ppm"
+            display = root / f"display-{width}-{shown}.ppm"
+            # The floating window's two six-pixel margins surround the game image.
+            layout = ('views1 [{"id":1,"game":true}]\nlayout1 0.2 0.24 0.24\n'
+                      f'"Viewport" Float 1 100.75 130.75 {shown + 12} {shown * 9 // 16 + 120}\n')
+            (local / "editor.layout").write_text(layout)
+            size = [width, width * 9 // 16]
+            window = [shown + 200, shown * 9 // 16 + 320]
+            config = dict(version=2, presentation="offscreen", size=window, exit=dict(frame=3),
+                          input=[dict(frame=2, type="key", key="f5", action="press")],
+                          clock=dict(mode="fixed", step_ns=16666667),
+                          captures=[dict(frame=3, path=str(display), include_ui=True)],
+                          application=dict(viewport_size=size, viewport_captures=[dict(frame=3, path=str(target))]))
+            request.write_text(json.dumps(config))
+            subprocess.run([editor, "--project", scene, "--klvk", "run", request, *graphics],
+                           cwd=root, check=True, timeout=60)
+            info = json.loads(Path(str(target) + ".json").read_text())
+            left, top, w, h = info["bounds"]
+            if info["size"] != size or abs(w - shown) > .01 or abs(h - shown * 9 / 16) > .01:
+                raise AssertionError(info)
+            pixels = target.read_bytes()
+            if reference is not None and pixels != reference:
+                raise AssertionError("Resizing changed the fixed render target")
+            reference = pixels
+            rgb = display.read_bytes().split(b"\n", 3)[3]
+
+            # Sample the green channel in the first row and column, away from pieces and text.
+            def green(x, y):
+                return rgb[3 * (int(top + y * h / 720) * window[0] + int(left + x * w / 1280)) + 1]
+
+            background = green(136, 108)
+            for x in range(154, 1162, 36):
+                if min(green(x + i, 108) for i in (-1, 0, 1)) >= background - 1:
+                    raise AssertionError(("Missing vertical divider", x, info))
+            for y in range(126, 630, 36):
+                if min(green(136, y + i) for i in (-1, 0, 1)) >= background - 1:
+                    raise AssertionError(("Missing horizontal divider", y, info))
+
+
 def check_settings(executable, scene, directory, graphics):
     settings = scene.with_name("rendering.json")
     original = settings.read_bytes()
@@ -428,6 +480,8 @@ def main():
                     check_settings(executable, scene, Path(scratch), graphics)
             if slug == "keke_switchyard_example":
                 check_diagnostics(options.bin.resolve() / "keke_switchyard_example_editor", scene, Path(scratch), graphics)
+            if name == "snake":
+                check_grid(options.bin.resolve() / f"{slug}_editor", scene, Path(scratch), graphics)
             print(f"{slug} desktop passed")
 
 

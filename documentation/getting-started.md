@@ -96,6 +96,8 @@ To disable hot reload, run `yae configure -- -DKEKE_HOT_RELOAD=OFF` and rebuild.
 
 **Viewport** starts in **Scene**. Select **Game** to see the draft through the game camera. Use **Add Viewport** to open another view beside it. Each view has its own resolution and Scene camera. **Fit** follows the panel’s available pixels. **720p** and **1080p** set a fixed render size and scale the image proportionally.
 
+The editor filters fixed-resolution images as it shrinks them. Fine lines may look fainter than in the render target. Below half size even a full target pixel can disappear. Use **Fit** in small panels for a grid drawn at the available resolution.
+
 All views share one simulation. Play focuses the most recently used visible Game view. If necessary, it reveals your last view and temporarily switches it to Game until Stop. Click a Game image to control it. Click a Scene image to inspect the live geometry with the camera while the simulation keeps running. Draft editing resumes after Stop.
 
 Use **Detach** to move a Scene or Game view into its own native window. **New Game Window** opens another Game view directly, even before Play. Press F5 to play, F6 to pause or resume, F7 to step while paused and F8 to stop from the focused window. The main editor handles save prompts. **Run player** still launches a separate process.
