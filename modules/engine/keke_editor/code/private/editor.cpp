@@ -48,6 +48,8 @@ struct Row
 
 struct Gesture
 {
+    unsigned origin;
+    uint64_t window;
     std::string id;
     V2 start;
     kiki::Rect canvas;
@@ -68,7 +70,7 @@ bool Button(Ui& ui, std::string_view title, bool enabled = true)
 
 struct Editor::State
 {
-    Viewport viewport;
+    Viewports views;
     kiki::Context gizmos;
     Scene& scene;
     SceneContext context;
@@ -99,7 +101,7 @@ struct Editor::State
     AssetId moving_asset;
     std::vector<std::string> log;
     std::map<std::string, Panel, std::less<>> extensions;
-    kiki::DockSpace workspace{"editor"};
+    kiki::DockSpace& workspace = views.dock;
     fs::path layout_file;
     bool dirty = false;
     std::uint64_t version = 1;
@@ -133,7 +135,6 @@ struct Editor::State
         auto loaded = Read(file);
         scene = std::move(loaded.scene);
         review = std::move(loaded.review);
-        workspace.Register(std::string(Viewport::Name), kiki::Dock::Center);
         workspace.Register("Hierarchy", kiki::Dock::Left);
         workspace.Register("Inspector", kiki::Dock::Right);
         workspace.Register("Content", kiki::Dock::Bottom);
@@ -303,7 +304,7 @@ struct Editor::State
                 auto loaded = Read(next_file);
                 if (next_file != file)
                 {
-                    viewport.camera = {};
+                    for (auto& view : views.items) view.camera = {};
                     collapsed.clear();
                     selection.clear();
                 }
@@ -947,9 +948,9 @@ struct Editor::State
         const Frame* frame,
         std::uint64_t skipped_ticks)
     {
-        if (name == Viewport::Name)
+        if (auto* viewport = views.Find(name))
         {
-            viewport.Layout(ui, playing);
+            viewport->Layout(ui, views.items.size() > 1);
         }
         else if (name == "Hierarchy")
         {
@@ -1030,8 +1031,9 @@ struct Editor::State
         Commit();
     }
 
-    void View(Ui& ui, kiki::Rect view, const Frame& frame)
+    void View(Ui& ui, Viewport& viewport, const Frame& frame)
     {
+        const auto view = viewport.canvas;
         if (view.size.x() < 1 || view.size.y() < 1) return;
         auto& camera = viewport.camera;
         const auto mouse =
@@ -1142,6 +1144,8 @@ struct Editor::State
                 if (auto inverse = parent.Axes().TryInverse())
                 {
                     move = Gesture{
+                        .origin = viewport.number,
+                        .window = viewport.image.window,
                         .id = item.id,
                         .start = mouse,
                         .canvas = view,
@@ -1292,7 +1296,7 @@ struct Editor::State
         ui.SameLine();
         if (ui.Button("Reset layout"))
         {
-            workspace.Reset();
+            views.Reset(ui, playing);
         }
         ui.SameLine();
         if (ui.Button("Close") || (ctrl && ui.KeyPressed(KeyCode::Q)))
@@ -1306,6 +1310,8 @@ struct Editor::State
                 action = Action::Close;
             }
         }
+        ui.SameLine();
+        if (ui.Button("Add Viewport")) views.Add(ui);
         ui.EndDisabled();
         if (action == Action::Play || action == Action::RunPlayer)
         {
@@ -1437,6 +1443,12 @@ bool Editor::RequestClose(kiki::Context& ui)
 void Editor::RegisterPanel(std::string title, Panel draw)
 {
     if (!draw) throw std::invalid_argument("Panel draw callback is required");
+    constexpr std::string_view prefix = "Viewport ";
+    if (title == Viewport::Name || (title.starts_with(prefix) && title.size() > prefix.size() &&
+                                    title.find_first_not_of("0123456789", prefix.size()) == title.npos))
+    {
+        throw std::invalid_argument("Viewport names are reserved for editor views");
+    }
     state_->workspace.Register(title, kiki::Dock::Bottom);
     state_->extensions.emplace(std::move(title), std::move(draw));
 }
@@ -1453,61 +1465,69 @@ void Editor::AppendDraftVisuals(Frame& frame) const
 
 ViewTransform Editor::Camera(const Frame& frame) const
 {
-    return state_->viewport.camera.Pose(frame);
+    return state_->views.items.front().camera.Pose(frame);
 }
-Viewport& Editor::View()
+Viewports& Editor::Views()
 {
-    return state_->viewport;
+    return state_->views;
 }
 kiki::Rect Editor::Canvas() const
 {
-    return state_->viewport.canvas;
+    return state_->views.items.front().canvas;
 }
-void Editor::DrawGizmos(Ui& ui, const Frame& frame)
+void Editor::RenderViews(Ui& ui, Renderer& renderer, const Frame* snapshot, bool playing, uint64_t tick)
 {
     auto& state = *state_;
-    auto& viewport = View();
-    if (!viewport.Visible() || viewport.game || state.review) return;
-    const auto size = viewport.Resolution().Cast<float>();
-    const auto canvas = FitCanvas(size);
-    const auto scale = ui.Scale() * size.x() / viewport.image.bounds.size.x();
-    auto& overlay = state.gizmos;
-    overlay.BeginFrame(size, 0);
-    auto style = overlay.WithStyle(
-        kiki::Style{}.Set(kiki::style::WindowPadding, 0.f).Set(kiki::style::Panel, {.r = 0, .g = 0, .b = 0, .a = 0}));
-    overlay.BeginWindow(
-        "##gizmos",
-        {.position = canvas.position,
-         .size = canvas.size,
-         .minimum = {},
-         .fixed = true,
-         .title = false,
-         .save = false});
-    Projection projection(frame, canvas.position, canvas.size, Camera(frame));
-    for (auto row : state.rows)
+    for (auto& viewport : state.views.items)
     {
-        const auto& object = state.resolved[row.index];
-        if (!object.active) continue;
-        const auto& item = draft_.objects[row.index];
-        const bool flat = item.visual ? item.visual->kind == VisualKind::Sprite : frame.boxes.empty();
-        const auto pixel = flat ? std::optional{projection.ProjectSprite(SpritePosition(object.frame.position))}
-                                : projection.Project(object.frame.position);
-        if (!pixel) continue;
-        const bool chosen = item.id == state.selection;
-        const float radius = scale * (chosen ? 8.f : 3.f);
-        V2 inset{radius, radius};
-        overlay.Border(
-            {.position = *pixel - inset, .size = 2.f * inset},
-            ui.Get(chosen ? kiki::style::Emphasis : kiki::style::Heading),
-            2.f * scale);
-        if (chosen)
+        if (!viewport.Visible()) continue;
+        viewport.draw_count = state.views.draws;
+        viewport.Render(renderer, snapshot, playing, tick);
+        if (playing || !snapshot || viewport.GameView() || state.review) continue;
+        const auto& frame = *snapshot;
+        const auto size = viewport.Resolution().Cast<float>();
+        const auto canvas = FitCanvas(size);
+        const auto scale = ui.Scale() * size.x() / viewport.image.bounds.size.x();
+        auto& overlay = state.gizmos;
+        overlay.BeginFrame(size, 0);
+        auto style = overlay.WithStyle(
+            kiki::Style{}
+                .Set(kiki::style::WindowPadding, 0.f)
+                .Set(kiki::style::Panel, {.r = 0, .g = 0, .b = 0, .a = 0}));
+        overlay.BeginWindow(
+            "##gizmos",
+            {.position = canvas.position,
+             .size = canvas.size,
+             .minimum = {},
+             .fixed = true,
+             .title = false,
+             .save = false});
+        Projection projection(frame, canvas.position, canvas.size, viewport.camera.Pose(frame));
+        for (auto row : state.rows)
         {
-            overlay.Line(*pixel, *pixel + V2{25, 0} * scale, ui.Get(kiki::style::Invalid), 2.f * scale);
-            overlay.Line(*pixel, *pixel - V2{0, 25} * scale, ui.Get(kiki::style::Heading), 2.f * scale);
+            const auto& object = state.resolved[row.index];
+            if (!object.active) continue;
+            const auto& item = draft_.objects[row.index];
+            const bool flat = item.visual ? item.visual->kind == VisualKind::Sprite : frame.boxes.empty();
+            const auto pixel = flat ? std::optional{projection.ProjectSprite(SpritePosition(object.frame.position))}
+                                    : projection.Project(object.frame.position);
+            if (!pixel) continue;
+            const bool chosen = item.id == state.selection;
+            const float radius = scale * (chosen ? 8.f : 3.f);
+            V2 inset{radius, radius};
+            overlay.Border(
+                {.position = *pixel - inset, .size = 2.f * inset},
+                ui.Get(chosen ? kiki::style::Emphasis : kiki::style::Heading),
+                2.f * scale);
+            if (chosen)
+            {
+                overlay.Line(*pixel, *pixel + V2{25, 0} * scale, ui.Get(kiki::style::Invalid), 2.f * scale);
+                overlay.Line(*pixel, *pixel - V2{0, 25} * scale, ui.Get(kiki::style::Heading), 2.f * scale);
+            }
         }
+        overlay.EndWindow();
+        viewport.Overlay(overlay.EndFrame());
     }
-    overlay.EndWindow();
-    viewport.Overlay(overlay.EndFrame());
 }
 
 Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Status& status, const Frame* frame)
@@ -1520,11 +1540,9 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
     if (state.restore)
     {
         state.layout_file = state.file.parent_path() / ".keke" / "local" / "editor.layout";
-        if (std::ifstream in{state.layout_file})
-        {
-            std::string layout{std::istreambuf_iterator<char>{in}, {}};
-            if (!state.workspace.LoadLayout(layout)) state.Notify("Invalid workspace layout", true);
-        }
+        std::ifstream in{state.layout_file};
+        std::string layout{std::istreambuf_iterator<char>{in}, {}};
+        if (!state.views.Load(ui, layout)) state.Notify("Invalid workspace layout", true);
         state.restore = false;
     }
     kiki::Style style;
@@ -1537,35 +1555,36 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
     if (ui.MouseClicked(kiki::ButtonId::Left)) state.dragging_asset.clear();
     auto action = state.Toolbar(ui, toolbar, playing, paused, IsDirty(), status, *this);
     kiki::Rect body{.position = {0, toolbar}, .size = {framebuffer.x(), std::max(1.f, framebuffer.y() - toolbar)}};
-    state.viewport.image = {};
-    state.viewport.canvas = {};
+    state.views.Begin(ui, (playing && action != Action::Stop) || action == Action::Play);
     state.workspace.Draw(
         ui,
         body,
-        [&](std::string_view panel)
-        {
-            state.DrawPanel(
-                ui,
-                panel,
-                panel == Viewport::Name ? (playing && action != Action::Stop) || action == Action::Play : playing,
-                status,
-                frame,
-                dropped_ticks);
-        });
-    if (state.workspace.TakeLayoutChange())
+        [&](std::string_view panel) { state.DrawPanel(ui, panel, playing, status, frame, dropped_ticks); });
+    state.views.Resolve(ui);
+    if (state.views.Changed())
     {
         std::error_code ec;
         fs::create_directories(state.layout_file.parent_path(), ec);
-        if (ec || !(std::ofstream(state.layout_file) << state.workspace.SaveLayout()).flush())
+        if (ec || !(std::ofstream(state.layout_file) << state.views.Save()).flush())
         {
             state.Notify("Could not save workspace layout", true);
         }
     }
-    const auto view = Canvas();
     if (playing || ui.KeyPressed(KeyCode::Escape)) state.dragging_asset.clear();
-    if (playing || !frame || state.viewport.game || !state.viewport.Visible() || state.review || action == Action::Play)
+    const auto editable = [&](const Viewport& view)
     {
-        state.viewport.camera.CancelDrag();
+        return frame && !view.GameView() && view.Visible() && !view.close && !state.review && before == Version() &&
+               assets_before == AssetVersion() && action != Action::Play && action != Action::Stop;
+    };
+    if (state.move && (playing || std::ranges::none_of(
+                                      state.views.items,
+                                      [&](const auto& view)
+                                      {
+                                          return editable(view) && view.number == state.move->origin &&
+                                                 view.image.window == state.move->window;
+                                      })))
+    {
+        state.Cancel();
     }
     if (state.review)
     {
@@ -1590,15 +1609,24 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
                 state.Notify("Prefab conflicts resolved. Save to update the scene.");
             });
     }
-    else if (
-        !playing && frame && !state.viewport.game && state.viewport.Visible() && before == Version() &&
-        assets_before == AssetVersion() && action != Action::Play)
+    for (auto& view : state.views.items)
     {
-        state.View(ui, view, *frame);
-    }
-    else if (state.move)
-    {
-        state.Cancel();
+        if (!editable(view) || (state.move && state.move->origin != view.number))
+        {
+            view.camera.CancelDrag();
+        }
+        else if (!playing)
+        {
+            state.View(ui, view, *frame);
+        }
+        else if (!ui.HasModal() && !ui.WantsText() && !ui.IsActive())
+        {
+            view.camera.Update(ui, view.canvas, view.image, *frame, std::nullopt);
+        }
+        else
+        {
+            view.camera.CancelDrag();
+        }
     }
     if (!ui.MouseDown(kiki::ButtonId::Left)) state.dragging_asset.clear();
     if (state.redraw) state.Try([&] { state.Rebuild(); });

@@ -188,7 +188,7 @@ private:
     void Open(const fs::path& source) override
     {
         editor_ = std::make_unique<Editor>(source, host_.context);
-        editor_->View().Attach(*this);
+        editor_->Views().Attach(*this);
 #ifdef KEKE_HOT_RELOAD
         try
         {
@@ -432,13 +432,16 @@ private:
                     }
                     else
                     {
-                        SampleInput(editor.Canvas(), &editor.View().image);
+                        auto& views = editor.Views();
+                        if (views.TakeTransfer()) ReleaseInput();
+                        if (auto* view = views.InputView()) SampleInput(view->canvas, &view->image);
                         Advance();
                     }
                 }
                 if (need_frame_)
                 {
                     Extract(*game_);
+                    ++editor.Views().draws;
                     need_frame_ = false;
                 }
             }
@@ -446,9 +449,13 @@ private:
             {
                 Preview();
             }
-            editor.View()
-                .Render(*renderer_, game_ || preview_ ? &frame_ : nullptr, game_ != nullptr, game_ ? tick_ : 0);
-            if (!game_ && preview_) editor.DrawGizmos(GetUi(), frame_);
+            editor.Views().FinishInput(GetUi());
+            editor.RenderViews(
+                GetUi(),
+                *renderer_,
+                game_ || preview_ ? &frame_ : nullptr,
+                game_ != nullptr,
+                game_ ? tick_ : 0);
         }
         catch (const std::exception& e)
         {
@@ -456,7 +463,7 @@ private:
             error_ = e.what();
             preview_.reset();
             preview_version_ = editor.Version();
-            editor.View().Render(*renderer_, nullptr, false, 0);
+            editor.RenderViews(GetUi(), *renderer_, nullptr, false, 0);
         }
     }
     Restart& restart_;

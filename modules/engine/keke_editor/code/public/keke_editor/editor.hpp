@@ -24,7 +24,8 @@ enum class Action : std::uint8_t
     Close
 };
 
-class Viewport;
+class Viewports;
+class Renderer;
 class Editor
 {
 public:
@@ -48,8 +49,8 @@ public:
     ReloadState reload_state = ReloadState::Idle;
 #endif
     [[nodiscard]] kiki::Rect Canvas() const;
-    Viewport& View();
-    void DrawGizmos(kiki::Context& ui, const Frame& frame);
+    Viewports& Views();
+    void RenderViews(kiki::Context& ui, Renderer& renderer, const Frame* frame, bool playing, uint64_t tick);
     Action
     Draw(kiki::Context&, V2 framebuffer, bool playing, bool paused, const Status&, const Frame* preview = nullptr);
     [[nodiscard]] bool Save();

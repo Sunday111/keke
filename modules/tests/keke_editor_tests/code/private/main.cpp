@@ -8,6 +8,8 @@
 #include <kiki/ui.hpp>
 #include <stdexcept>
 
+#include "viewport.hpp"
+
 #ifdef KEKE_HOT_RELOAD
 #include "editor_restart.hpp"
 #include "hot_reload.hpp"
@@ -133,6 +135,7 @@ struct Driver
     {
         ui.BeginFrame(size, 1 / 60.f);
         auto action = editor.Draw(ui, size, playing, paused, {}, &frame);
+        editor.Views().FinishInput(ui);
         draws = &ui.EndFrame();
         return action;
     }
@@ -251,6 +254,7 @@ void TestPointer()
     struct Host final : Application
     {
         Host() : Application(GameHost{}) {}
+        using Application::ReleaseInput;
         using Application::ResetInput;
         using Application::SampleInput;
     } host;
@@ -264,6 +268,15 @@ void TestPointer()
         return input;
     };
     ui.Move({20, 100});
+    ui.Keyboard(kiki::Key::W, true);
+    Check(sample().Down(Key::W), "Missing initial key press");
+    host.ReleaseInput();
+    Check(!sample().Down(Key::W) && sample().Released(Key::W), "Transfer inherited a held key");
+    ui.Keyboard(kiki::Key::W, false);
+    sample();
+    ui.Keyboard(kiki::Key::W, true);
+    Check(sample().Pressed(Key::W), "Fresh key press ignored after transfer");
+    ui.Keyboard(kiki::Key::W, false);
     sample();
     ui.Move({40, 100});
     ui.Mouse(kiki::ButtonId::Left, true);
@@ -278,12 +291,15 @@ void TestPointer()
     ui.Mouse(kiki::ButtonId::Left, false);
     sample();
     ui.Move({90, 100});
+    host.ReleaseInput();
     auto released = sample();
-    Check(released.Released(Key::Mouse) && released.delta == drag.delta, "Hover extended pending drag");
+    Check(
+        released.Pressed(Key::Mouse) && released.Released(Key::Mouse) && released.delta == V2{},
+        "Transfer dropped click or kept drag delta");
     ui.Move({50, 20});
     ui.Mouse(kiki::ButtonId::Left, true);
     const auto bar = sample();
-    Check(!bar.Down(Key::Mouse) && bar.delta == drag.delta, "Bar changed previous capture");
+    Check(!bar.Down(Key::Mouse) && bar.delta == V2{}, "Bar changed previous capture");
     host.ResetInput();
     ui.Mouse(kiki::ButtonId::Left, false);
     ui.Move({40, 100});
@@ -302,11 +318,98 @@ void TestPointer()
     Check(!overlap.Down(Key::Mouse) && overlap.delta == V2{30, 0}, "Bar redirected a pending release");
 }
 
+void TestViews()
+{
+    Driver d;
+    auto& views = d.editor.Views();
+    d.Click("Add Viewport");
+    d.Click("Add Viewport");
+    d.Draw();
+    Driver startup(d.fixture.file);
+    startup.ui.Keyboard(kiki::Key::F5, true);
+    Check(startup.Draw() == Action::Play, "First frame Play");
+    auto& initial = startup.editor.Views();
+    Check(
+        !initial.items.front().GameView() && initial.InputView() && initial.InputView()->game,
+        "Play ignored a restored Game view");
+    auto* second = views.Find("Viewport 2");
+    auto* third = views.Find("Viewport 3");
+    Check(views.items.size() == 3 && second && third && second->Visible() && third->Visible(), "Missing side views");
+    Check(d.Click("Play") == Action::Play && views.InputView() == third, "Play did not focus the last Game");
+    const auto bar = second->image.bounds.position + V2{10, 10};
+    Check(!second->canvas.Contains(bar), "Expected a letterbox bar");
+    d.ui.Move(bar);
+    for (auto button : {kiki::ButtonId::Right, kiki::ButtonId::Middle})
+    {
+        d.ui.Mouse(button, true);
+        d.Draw(true);
+        Check(views.InputView() == third, "Bar transferred gameplay focus");
+        d.ui.Mouse(button, false);
+        d.Draw(true);
+    }
+    auto point = [&](const Viewport& view)
+    {
+        return view.canvas.position + view.canvas.size * .5f;
+    };
+    d.ui.Move(point(*second));
+    d.ui.Mouse(kiki::ButtonId::Left, true);
+    d.Draw(true);
+    Check(views.InputView() == second, "Click did not transfer focus");
+    d.ui.Move(point(*third));
+    d.Draw(true);
+    Check(views.InputView() == second, "Drag crossed views");
+    d.ui.Mouse(kiki::ButtonId::Left, false);
+    d.Draw(true);
+    d.ui.Move(point(views.items.front()));
+    d.ui.Mouse(kiki::ButtonId::Left, true);
+    d.Draw(true);
+    Check(!views.InputView(), "Scene still sent game input");
+    d.ui.Mouse(kiki::ButtonId::Left, false);
+    d.Draw(true);
+    views.dock.Select(d.ui, "Hierarchy");
+    views.dock.Select(d.ui, "Inspector");
+    d.Draw(true);
+    Check(!second->Visible() && !third->Visible() && !views.InputView(), "Hidden Game received input");
+    Driver restored(d.fixture.file);
+    restored.Draw();
+    auto& again = restored.editor.Views();
+    Check(again.items.size() == 3 && again.Find("Viewport 2")->game, "Missing saved views");
+    restored.Click("Play");
+    Check(again.items.front().temporary && again.InputView() == &again.items.front(), "Missing temporary Game");
+    restored.Click("X", true);
+    restored.Draw(true);
+    Check(!again.Find("Viewport") && again.items.size() == 2 && !again.InputView(), "Closing temporary view");
+    restored.Click("Reset layout", true);
+    Check(again.items.size() == 1 && again.items.front().temporary, "Reset during Play");
+    restored.Click("Add Viewport", true);
+    restored.ui.Keyboard(kiki::Key::Space, true);
+    restored.Draw(true);
+    Check(again.items.size() == 2 && !restored.ui.WantsKeyboard(), "Space reactivated Add Viewport");
+    restored.ui.Keyboard(kiki::Key::Space, false);
+    restored.Click("Reset layout", true);
+    restored.Click("Stop", true);
+    Check(!again.items.front().GameView(), "Reset saved temporary mode");
+    again.dock.Redock(restored.ui, "Viewport", kiki::Dock::Right);
+    restored.Click("Add Viewport");
+    restored.Draw();
+    Check(again.items.front().Visible() && again.items.back().Visible(), "New view covered the only visible view");
+}
+
 void TestViewport()
 {
     Driver d;
     d.Draw();
     const auto docked = d.editor.Canvas();
+    Driver legacy;
+    auto local = legacy.fixture.root / ".keke/local";
+    fs::create_directories(local);
+    std::ofstream(local / "editor.layout") << R"(layout1 0.2 0.24 0.24
+"Viewport" Float 0 40 80 295 320
+)";
+    legacy.Draw();
+    Check(
+        legacy.editor.Canvas().position == docked.position && legacy.editor.Canvas().size == docked.size,
+        "Legacy layout left the viewport floating");
     d.Drag(d.At("Viewport"), {470, 190});
     auto floating = d.editor.Canvas();
     Check(floating.size.x() < docked.size.x() && floating.position.y() > 190, "Viewport did not float");
@@ -368,6 +471,7 @@ void Test()
 {
     TestCamera();
     TestPointer();
+    TestViews();
     TestViewport();
 #ifdef KEKE_HOT_RELOAD
     Restart restart{.scene = "/tmp/other scene", .manifest = "/tmp/game.keke.json", .selection = "--yard", .seed = 42};

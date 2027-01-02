@@ -180,7 +180,79 @@ def check_viewport(editor, scene, directory, graphics):
     invalid = viewport_run(editor, scene, directory, graphics, "oversize", [1], fixed=(2**32+1280, 720))
     if invalid[1][0]["size"] == [1280, 720] or not any(invalid[1][1]):
         raise AssertionError("Invalid fixed size wrapped or cleared the image")
+    check_multiple_views(editor, scene, directory, graphics)
     return targets[3][0]["bounds"]
+
+
+def check_multiple_views(editor, scene, directory, graphics):
+    scratch = copytree(scene.parent, directory / "views", ignore=ignore_patterns(".keke"))
+    layout = scratch / ".keke/local/editor.layout"
+    layout.parent.mkdir(parents=True)
+    views = [dict(id=1, game=True, size=[640, 360]), dict(id=2, game=True, size=[320, 180]),
+             dict(id=3, game=False, size=[480, 270])]
+    tabs = ['"Viewport" Center', '"Viewport 2" Right', '"Viewport 3" Left']
+
+    def run(count, ns, hide=False):
+        layout.write_text("views1 " + json.dumps(views[:count]) + "\nlayout1 0.2 0.24 0.24\n" +
+                          ('"Console" Center 0 40 80 295 320\n' if hide else '') +
+                          "".join(tab + " 1 40 80 295 320\n" for tab in tabs[:count]))
+        events = [dict(frame=2, type="key", key="f5", action="press"),
+                  dict(frame=3, type="key", key="f5", action="release"),
+                  dict(frame=4, type="mouse_move", position=[625, 420] if count == 1 else [1128, 240]),
+                  dict(frame=4, type="mouse_button", button="left", action="press"),
+                  dict(frame=5, type="mouse_button", button="left", action="release")]
+        if hide:
+            # Select Console in the centre and Inspector on the right.
+            for f, x in [(6, 290), (8, 1010)]:
+                events.extend([dict(frame=f, type="mouse_move", position=[x, 75]),
+                               dict(frame=f, type="mouse_button", button="left", action="press"),
+                               dict(frame=f+1, type="mouse_button", button="left", action="release")])
+        else:
+            events.extend([dict(frame=7, type="mouse_move", position=[128, 180]),
+                           dict(frame=7, type="mouse_button", button="right", action="press"),
+                           dict(frame=8, type="mouse_move", position=[158, 205]),
+                           dict(frame=9, type="mouse_button", button="right", action="release")])
+        paths = {(frame, i): directory / f"multi-{count}-{ns}-{hide}-{frame}-{i}.ppm"
+                 for frame in range(2, 11) for i in range(count)}
+        captures = [dict(frame=f, view="Viewport" if not i else f"Viewport {i+1}", path=str(p))
+                    for (f, i), p in paths.items()]
+        config = dict(version=2, presentation="offscreen", size=[1280, 720], input=events,
+                      initial_cursor_position=[0, 0], clock=dict(mode="fixed", step_ns=ns),
+                      application=dict(viewport_captures=captures), exit=dict(frame=10))
+        request = directory / "multiple.json"
+        request.write_text(json.dumps(config))
+        subprocess.run([editor, "--project", scratch / scene.name, "--klvk", "run", request, *graphics],
+                       cwd=directory, check=True, timeout=60)
+        result = {}
+        for (frame, i), path in paths.items():
+            if hide and i != 2 and frame >= 6:
+                if frame == 10 and path.exists():
+                    raise AssertionError("Hidden Game tab rendered")
+                continue
+            info = json.loads(Path(str(path) + ".json").read_text())
+            tick = (frame - 2) * ns * 60 // 1000000000
+            if (info["size"] != views[i]["size"] or info["game"] != views[i]["game"] or
+                    info["tick"] != tick or info["draws"] != 1 + min(frame - 2, tick)):
+                raise AssertionError(info)
+            result[frame, i] = path.read_bytes()
+        return result
+
+    run(3, 16666667, hide=True)
+    for ns in [8000000, 42000000]:
+        one, three = run(1, ns), run(3, ns)
+        def lever(image):
+            rgb = image[-640*360*3:]
+            return b"".join(rgb[(y*640+314)*3:(y*640+338)*3] for y in range(265, 285))
+
+        if lever(one[2, 0]) == lever(one[10, 0]):
+            raise AssertionError("Replay missed the lever")
+        if any(one[key] != three[key] for key in one):
+            raise AssertionError("Extra views changed gameplay")
+        if ns == 8000000 and three[7, 2] == three[8, 2]:
+            raise AssertionError("Scene camera did not move during Play")
+    capture = viewport_run(editor, scratch / scene.name, directory, graphics, "override", [1], fixed=(800, 450))
+    if capture[1][0]["size"] != [800, 450]:
+        raise AssertionError("Saved view size overrode an explicit capture size")
 
 
 def check_scene_view(editor, scene, directory, graphics):

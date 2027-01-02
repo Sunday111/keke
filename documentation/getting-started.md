@@ -80,7 +80,11 @@ To disable hot reload, run `yae configure -- -DKEKE_HOT_RELOAD=OFF` and rebuild.
 
 ## Editor layout
 
-**Viewport** starts in **Scene**. Select **Game** to see the draft through the game camera. Play temporarily shows Game. Stop returns to your previous choice and Scene camera. **Fit** follows the panel’s available pixels. **720p** and **1080p** set a fixed render size and scale the image proportionally.
+**Viewport** starts in **Scene**. Select **Game** to see the draft through the game camera. Use **Add Viewport** to open another view beside it. Each view has its own resolution and Scene camera. **Fit** follows the panel’s available pixels. **720p** and **1080p** set a fixed render size and scale the image proportionally.
+
+All views share one simulation. Play focuses the most recently used visible Game view. If necessary, it reveals your last view and temporarily switches it to Game until Stop. Click a Game image to control it. Click a Scene image to inspect the live geometry with the camera while the simulation keeps running. Draft editing resumes after Stop.
+
+**X** closes a view when there is more than one. The local layout remembers tabs, modes and resolutions. **Reset layout** returns to one view. Panel extensions should avoid the reserved names **Viewport** and **Viewport** followed by a space and a number.
 
 Drag the Viewport tab into the middle to float it. Drag the title bar to move the window or its lower-right corner to resize it. Drop its tab on the top strip of the centre to dock it again. A click through a covering panel or a letterbox bar never starts a gameplay drag.
 
