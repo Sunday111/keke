@@ -227,8 +227,7 @@ enum class GameMode
     Play,
     Preview
 };
-std::unique_ptr<Game> CreateGame(const Scene& scene, std::uint64_t seed, GameMode mode = GameMode::Play);
-using GameFactory = std::function<decltype(CreateGame)>;
+using GameFactory = std::function<std::unique_ptr<Game>(const Scene&, std::uint64_t, GameMode)>;
 inline std::unique_ptr<Game>
 InstantiateGame(const GameFactory& factory, const Scene& scene, std::uint64_t seed, GameMode mode)
 {

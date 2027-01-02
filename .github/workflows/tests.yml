@@ -46,12 +46,29 @@ jobs:
           done
           LIBGL_ALWAYS_SOFTWARE=1 ../build/bin/keke_render_tests --api opengl
           python3 tools/test_create_game.py
+          python3 tools/test_hot_reload.py
+          ../build/bin/keke_soak_tests --cycles 3
           python3 tools/test_modules.py
           python3 tools/test_manifest.py
           python3 tools/test_cli.py
           LIBGL_ALWAYS_SOFTWARE=1 python3 tools/test_graphics.py
           python3 tools/test_desktop.py --api vulkan
           LIBGL_ALWAYS_SOFTWARE=1 python3 tools/test_desktop.py --api opengl
+      - name: Compile generated modules against this checkout
+        working-directory: ws/keke
+        run: |
+          fixture="$RUNNER_TEMP/beacon"
+          python3 tools/create_game.py beacon --output "$fixture"
+          mkdir modules/games/beacon
+          mv "$fixture/modules" "$fixture/game.keke.json" modules/games/beacon/
+          "$GITHUB_WORKSPACE/yae/yae" configure --frozen -- -DKEKE_HOT_RELOAD=ON
+          ninja -C ../build -j 3 beacon_dev beacon_cli
+          ../build/bin/beacon_cli scenario run "$fixture/tests/scenarios/smoke.json" \
+            --project modules/games/beacon/modules/beacon_gameplay/content/beacon/scene.json --json
+          ../build/bin/beacon_cli schema describe spinner --json | grep -q angular_speed
+          python3 tools/package.py beacon --build ../build --output "$RUNNER_TEMP/dist"
+          mv "$RUNNER_TEMP/dist" "$RUNNER_TEMP/relocated"
+          python3 tools/package.py --verify "$RUNNER_TEMP/relocated"
       - name: Compare Vulkan and OpenGL examples
         if: github.event_name == 'workflow_dispatch'
         working-directory: ws/keke

@@ -1,5 +1,7 @@
 # Linux player packages
 
+The player statically links engine and game code. It needs external content, the staged Slang compiler and the system libraries listed in the package manifest. The editor, editor extensions and LLVM are excluded.
+
 Build and package a trusted game from the YAE project root. Save changes in the editor first. The packaging command reads the staged files, checks them against the YAE sources and validates the entry scene with the matching game CLI.
 
 ```sh

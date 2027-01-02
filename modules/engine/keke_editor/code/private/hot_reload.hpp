@@ -37,12 +37,11 @@ class GameModule;
 class GameplayCode
 {
 public:
-    explicit GameplayCode(std::string_view slug, std::string_view target = {});
+    explicit GameplayCode(std::string_view slug, std::string_view target);
     GameModule* (*module)(){};
     ~GameplayCode();
     GameplayCode(const GameplayCode&) = delete;
     GameplayCode& operator=(const GameplayCode&) = delete;
-    decltype(&CreateGame) factory{};
 
 private:
     struct Linker;

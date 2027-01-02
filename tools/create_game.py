@@ -10,11 +10,7 @@ import uuid
 from pathlib import Path
 
 ENGINE = Path(__file__).resolve().parents[1]
-HOSTS = {
-    "cli": ("keke_cli", "keke_cli/cli.hpp", "RunCli"),
-    "editor": ("keke_app", "keke_app/host.hpp", "RunEditor"),
-    "player": ("keke_app", "keke_app/host.hpp", "RunPlayer"),
-}
+HOSTS = {"cli": "keke_cli", "editor": "keke_editor", "player": "keke_app"}
 BOX = "            frame.boxes.push_back(SceneMesh(pose, {.kind = VisualKind::Mesh, .scale = {.5f, .5f, .5f}, .rotation = angle, .tint = color}));"
 DRAW = {
     "2d": "            frame.sprites.push_back(SceneSprite(pose, {.kind = VisualKind::Sprite, .scale = {.5f, .5f, 1}, .rotation = -angle, .tint = color}));",
@@ -30,15 +26,18 @@ def write_json(path, data):
     path.write_text(json.dumps(data, indent=4) + "\n", encoding="utf-8")
 
 
-def module(root, target, dependencies, source, *, library=False):
+def module(root, target, dependencies, source, *, kind=None):
     folder = root / "modules" / target
     private = folder / "code/private"
     private.mkdir(parents=True)
+    library = kind is not None
     config = {
         "ModuleType": "Library" if library else "Executable",
         "Dependencies": {"Public": dependencies if library else [], "Private": [] if library else dependencies},
     }
-    if library:
+    if kind:
+        write_json(folder / f"{target}.keke.json", {"kind": kind, "target": target})
+    if kind == "gameplay":
         config["CopyDirectoriesAfterBuild"] = ["content"]
     write_json(folder / f"{target}.module.json", config)
     (private / ("game.cpp" if library else "main.cpp")).write_text(source)
@@ -81,6 +80,8 @@ def copy_skills(root, name, scene):
 def populate(root, name, template):
     targets = {role: f"{name}_{role}" for role in HOSTS}
     gameplay = f"{name}_gameplay"
+    schema = f"{name}_schema"
+    extension = f"{name}_editor_extension"
     scene = Path("modules") / gameplay / "content" / name / "scene.json"
     rendering = scene.with_name("rendering.json")
     title = name.replace("_", " ").title()
@@ -102,7 +103,8 @@ def populate(root, name, template):
         }]},
     })
     write_json(root / "game.keke.json", {
-        "version": 1, "id": str(uuid.uuid4()), "name": title,
+        "version": 2, "game": name, "gameplay": gameplay, "modules": [schema], "editorModules": [],
+        "id": str(uuid.uuid4()), "name": title,
         "scene": str(scene), "rendering": str(rendering), "template": template, "targets": targets,
     })
     cpp = (ENGINE / "templates/game.cpp.in").read_text().replace("@DRAW@", DRAW[template])
@@ -111,18 +113,23 @@ def populate(root, name, template):
     cpp = cpp.replace("@TRANSFORM@", "Transform2D" if flat else "Transform3D")
     cpp = cpp.replace("@VECTOR@", "V2" if flat else "V3")
     cpp = cpp.replace("@VELOCITY@", "V2{x, y}" if flat else "V3{x, y, 0}")
-    cpp = cpp.replace("@GAMEPLAY@", gameplay).replace("@TYPE_GUID@", str(uuid.uuid4()).upper())
-    module(root, gameplay, ["keke_game", "keke_world", "keke_scene"], cpp, library=True)
-    public = root / "modules" / gameplay / "code/public" / gameplay
+    def expand(text):
+        for key, value in (("GAMEPLAY", gameplay), ("SCHEMA", schema), ("EXTENSION", extension)):
+            text = text.replace(f"@{key}@", value)
+        for key in ("TYPE_GUID", "SPINNER_GUID", "MODULE_GUID"):
+            text = text.replace(f"@{key}@", str(uuid.uuid4()).upper())
+        return text
+
+    templates = ENGINE / "templates"
+    module(root, gameplay, ["keke_world", "keke_module", schema], expand(cpp), kind="gameplay")
+    module(root, schema, ["keke_module"], expand((templates / "schema.cpp.in").read_text()), kind="resident")
+    public = root / "modules" / schema / "code/public" / schema
     public.mkdir(parents=True)
-    schema = (ENGINE / "templates/schema.hpp.in").read_text()
-    (public / "schema.hpp").write_text(schema.replace("@TYPE_GUID@", str(uuid.uuid4()).upper()))
-    for role, (host, header, function) in HOSTS.items():
-        manifest = ", KEKE_PROJECT_MANIFEST" if role == "editor" else ""
-        source = (f'#include <{header}>\n\n#include "{gameplay}/schema.hpp"\n\n'
-                  f'int main(int argc, char** argv)\n{{\n    return keke::{function}(argc, argv, "{name}"{manifest}, {{.factory = keke::CreateGame, .context = keke::GameSchemas()}});\n}}\n')
-        deps = ["keke_editor", host, gameplay] if role == "editor" else [host, gameplay]
-        module(root, targets[role], deps, source)
+    shutil.copyfile(templates / "schema.hpp.in", public / "schema.hpp")
+    module(root, extension, ["keke_editor"], expand((templates / "extension.cpp.in").read_text()), kind="editor")
+    for role, host in HOSTS.items():
+        source = (templates / f"{role}.cpp.in").read_text().replace("@GAME@", name)
+        module(root, targets[role], [host, "keke_module"], source)
 
     write_json(root / rendering, {"version": 1, "backend": "auto", "features": {}})
     write_json(root / scene, {
@@ -171,12 +178,17 @@ yae lock
 Build and run from this directory.
 
 ```sh
-yae build
+yae build {name}_dev {name}_cli
 yae run {name}_cli -- validate --project {scene} --json
 yae run {name}_cli -- scenario run tests/scenarios/smoke.json --project {scene}
-yae run {name}_editor
-yae run {name}_player
+../build/bin/{name}_editor
+../build/bin/{name}_player --manifest game.keke.json
 ```
+
+The resident module `{schema}` owns Spinner settings and validation. Rebuild and restart after editing it.
+For optional Linux gameplay reload install LLVM development files and GNU binutils, run
+`yae configure -- -DKEKE_HOT_RELOAD=ON` and rebuild the development target.
+Use `{extension}` for editor panels. The player needs staged content and any third-party runtime libraries.
 
 The editor reads the default scene from `game.keke.json` at launch. Its `scene` path is relative to the manifest. Use `--project FILE` to override it for one launch.
 

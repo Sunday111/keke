@@ -64,12 +64,14 @@ def resolve(game, roots, mode, modules, links, host=None, excluded=(), reachable
             if spec["kind"] == "editor" and mode != "editor":
                 raise ValueError(f"Editor dependency on {target}")
             resident = spec["kind"] != "gameplay"
-        if mode == "cli" and (target in DESKTOP or library(target).startswith(
-                ("gles", "pipewire", "wayland-client", "x11", "xcb", "sdl2", "sdl3")) or library(target) in {
+        # A project named x11_racer can still supply a headless CLI.
+        lib = library(target) if target != host and not spec else ""
+        if mode == "cli" and (target in DESKTOP or lib.startswith(
+                ("gles", "pipewire", "wayland-client", "x11", "xcb", "sdl2", "sdl3")) or lib in {
                 "gl", "glx", "opengl", "egl", "vulkan", "glfw", "glfw3", "openal", "alsa", "asound",
                 "pulse", "pulse-simple", "pulseaudio", "pulse_audio", "jack", "glad", "glew", "glut", "glfw3dll", "glu", "drm", "gbm", "portaudio", "miniaudio"}):
             raise ValueError(f"Device dependency in CLI: {target}")
-        if mode != "editor" and (target == "keke_editor" or library(target).startswith("llvm")):
+        if mode != "editor" and (target == "keke_editor" or lib.startswith("llvm")):
             raise ValueError("Editor dependency in runtime")
         key = (target, resident)
         if key in visited:
@@ -186,8 +188,8 @@ def configure(inventory):
             continue
         commands.append(f'set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "{manifest}")')
         project = read(manifest)
-        if project.get("version") == 1 and slug not in modules:
-            continue
+        if project.get("version") == 1:
+            raise ValueError(f"Migrate {manifest} to version 2. See documentation/migration.md")
         if project.get("version") != 2 or identifier(project["game"]) != slug:
             raise ValueError(f"Invalid game in {manifest} for {host}")
         if Path(project["scene"]).is_absolute():

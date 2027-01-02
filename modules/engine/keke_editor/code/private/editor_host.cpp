@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <iostream>
 #include <keke_app/application.hpp>
-#include <keke_app/host.hpp>
 #include <keke_editor/editor.hpp>
 #include <keke_editor/extension.hpp>
 #include <keke_scene/scene.hpp>
@@ -31,16 +30,15 @@ class EditorHost final : public Application
 {
 public:
     EditorHost(
-        std::function<void(Editor&)> configure,
-        Engine* engine,
+        const EditorExtensions& extensions,
+        Engine& engine,
         std::string_view target,
         std::string_view slug,
         std::string_view manifest,
-        Restart& restart,
-        GameHost host)
-        : Application(std::move(host)),
+        Restart& restart)
+        : Application(engine.Host()),
           restart_(restart),
-          configure_(std::move(configure)),
+          extensions_(extensions),
           engine_(engine),
           target_(target),
           slug_(slug),
@@ -57,17 +55,8 @@ public:
 #endif
 
 private:
-    GameFactory Factory() const
-    {
-#ifdef KEKE_HOT_RELOAD
-        if (code_) return code_->factory;
-#endif
-        return std::cref(host_.factory);
-    }
-
 #ifdef KEKE_HOT_RELOAD
     std::optional<GameplayWatcher> watcher_;
-    std::shared_ptr<GameplayCode> code_;
     std::future<std::unique_ptr<GameplayCode>> build_;
     bool retry_{};
     std::string reload_message_;
@@ -138,23 +127,13 @@ private:
             if (editor_->external_player) throw std::runtime_error("Stop the external player before reloading");
             const auto mode = game_ ? GameMode::Play : GameMode::Preview;
             Frame test;
-            std::unique_ptr<Game> candidate;
-            if (engine_)
-            {
-                candidate = engine_->PrepareReplacement(
-                    next,
-                    [&] { return std::unique_ptr<GameModule>(next->module()); },
-                    test,
-                    draft,
-                    seed_,
-                    mode);
-            }
-            else
-            {
-                candidate = InstantiateGame(next->factory, draft, seed_, mode);
-                candidate->Draw(test);
-                if (game_) (void)candidate->Inspect();
-            }
+            auto candidate = engine_.PrepareReplacement(
+                next,
+                [&] { return std::unique_ptr<GameModule>(next->module()); },
+                test,
+                draft,
+                seed_,
+                mode);
             if (game_)
             {
                 ResetGame(draft, std::move(candidate));
@@ -163,12 +142,11 @@ private:
             {
                 editor_->AppendDraftVisuals(test);
                 editor_->PrepareView(test);
-                if (host_.activate) host_.activate(*candidate);
+                host_.activate(*candidate);
                 preview_ = std::move(candidate);
                 preview_version_ = editor_->Version();
                 frame_ = std::move(test);
             }
-            if (!engine_) code_ = std::move(next);
             error_.clear();
             reload_message_ = "C++ reloaded";
             std::cerr << "C++ reloaded (" << (game_ ? (paused_ ? "Paused" : "Play") : "Preview") << ")\n";
@@ -240,7 +218,7 @@ private:
                     GetRenderingSettings(),
                     selected);
             });
-        if (configure_) configure_(*editor_);
+        extensions_.Configure(*editor_);
         GetWindow().SetTitle(("Keke  /  " + editor_->Draft().name).c_str());
     }
     void SelectProjectSettings()
@@ -303,12 +281,12 @@ private:
                 preview_version_ = editor_->Version();
                 preview_.reset();
                 Validate(editor_->Draft());
-                preview_ = InstantiateGame(Factory(), editor_->Draft(), seed_, GameMode::Preview);
+                preview_ = InstantiateGame(host_.factory, editor_->Draft(), seed_, GameMode::Preview);
             }
             Extract(*preview_);
             editor_->AppendDraftVisuals(frame_);
             editor_->PrepareView(frame_);
-            if (changed && host_.activate) host_.activate(*preview_);
+            if (changed) host_.activate(*preview_);
             error_.clear();
         }
         catch (const std::exception& ex)
@@ -427,7 +405,7 @@ private:
                 break;
             case Action::Play:
                 asset_root_ = editor.ScenePath().parent_path();
-                Start(editor.Draft(), Factory());
+                Start(editor.Draft(), host_.factory);
                 preview_.reset();
                 paused_ = false;
                 preview_version_.reset();
@@ -478,8 +456,8 @@ private:
     Restart& restart_;
     std::map<fs::path, RenderingPanel> rendering_panels_;
     RenderingPanel* rendering_ = nullptr;
-    std::function<void(Editor&)> configure_;
-    [[maybe_unused]] Engine* engine_;
+    const EditorExtensions& extensions_;
+    [[maybe_unused]] Engine& engine_;
     std::string target_;
     std::uint64_t asset_version_{};
     std::string slug_;
@@ -507,20 +485,6 @@ static int FinishEditor(int result, char** argv, const Restart& restart)
     std::cerr << std::system_error(errno, std::generic_category(), "Restart editor").what() << '\n';
     return 1;
 }
-int RunEditor(
-    int argc,
-    char** argv,
-    std::string_view slug,
-    std::string_view manifest,
-    GameHost host,
-    void (*configure)(Editor&))
-{
-    Restart restart;
-    const auto result =
-        EditorHost(configure, nullptr, {}, slug, manifest, restart, std::move(host)).Launch(argc, argv, slug);
-    return FinishEditor(result, argv, restart);
-}
-
 int RunEditorProject(
     int argc,
     char** argv,
@@ -536,17 +500,7 @@ int RunEditorProject(
         argv,
         [&] { return project(extensions); },
         [&](Engine& engine)
-        {
-            return EditorHost(
-                       [&](Editor& editor) { extensions.Configure(editor); },
-                       &engine,
-                       target,
-                       slug,
-                       manifest,
-                       restart,
-                       engine.Host())
-                .Launch(argc, argv, slug);
-        });
+        { return EditorHost(extensions, engine, target, slug, manifest, restart).Launch(argc, argv, slug); });
     return FinishEditor(result, argv, restart);
 }
 }  // namespace keke

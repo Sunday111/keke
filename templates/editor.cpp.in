@@ -1,0 +1,12 @@
+#include "keke_project.hpp"
+
+int main(int argc, char** argv)
+{
+    return keke::RunEditorProject(
+        argc,
+        argv,
+        "@GAME@",
+        KEKE_PROJECT_MANIFEST,
+        keke::GameplayTarget,
+        keke::Project);
+}

@@ -37,7 +37,15 @@ class ProjectCreation(unittest.TestCase):
             for target in manifest["targets"].values():
                 self.assertTrue((project / "modules" / target / f"{target}.module.json").is_file())
             editor = (project / "modules/beacon_editor/code/private/main.cpp").read_text()
-            self.assertIn('RunEditor(argc, argv, "beacon", KEKE_PROJECT_MANIFEST, {.factory = keke::CreateGame, .context = keke::GameSchemas()})', editor)
+            self.assertIn("RunEditorProject", editor)
+            self.assertEqual((manifest["version"], manifest["game"]), (2, "beacon"))
+            self.assertEqual(manifest["modules"], ["beacon_schema"])
+            for target, kind in (("beacon_schema", "resident"), ("beacon_gameplay", "gameplay"),
+                                 ("beacon_editor_extension", "editor")):
+                folder = project / "modules" / target
+                self.assertEqual(json.loads((folder / f"{target}.keke.json").read_text()),
+                                 {"target": target, "kind": kind})
+                self.assertIn(f"Make_{target}", (folder / "code/private/game.cpp").read_text())
             code = (project / "modules/beacon_gameplay/code/private/game.cpp").read_text()
             self.assertNotIn("@", code)
             self.assertEqual("frame.boxes" in code, style != "2d")
