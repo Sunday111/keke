@@ -42,3 +42,17 @@ Build `keke_launcher` and `keke_switchyard_example_player`. From the Keke checko
 ```
 
 The launcher runs the adjacent player for the manifest game and forwards the remaining arguments. The default scene is relative to the manifest. Explicit scene and snapshot paths are relative to the caller. A packaged player uses its external content without a manifest.
+
+## Session lifetime
+
+Creating a game prepares a private session. Publish it with the host activation callback only after its resources are ready. Activation hooks run in startup order, deactivation in reverse order while the retiring game is still alive. Validation, pause, single steps and redraws need no activation. Hooks borrow their context and must not throw. Keep external effects out of preparation.
+
+The engine keeps each replacement module and its LLVM instance alive until its games and service views are gone. Gameplay may consume resident services by reflected name and GUID across reloads. It cannot register persistent callbacks or schemas.
+
+For an opt-in LLVM check, enable `KEKE_HOT_RELOAD` and build `keke_switchyard_example_editor` and `keke_editor_tests` together. Change the status message in Switchyard’s `Inspect` without rebuilding. From the Keke checkout run
+
+```sh
+../build/bin/keke_editor_tests --reload modules/games/switchyard/gameplay/content/keke_switchyard_example/scene.json
+```
+
+The host rejects a draft missing the yard, then publishes two successive replacements. Restore the status message and rebuild both executables afterwards.

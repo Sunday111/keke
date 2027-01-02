@@ -124,7 +124,7 @@ std::string RunGameplayBuild(std::string_view slug)
     }
     if (error) throw std::system_error(error, std::generic_category(), "Collect gameplay build result");
     if (!WIFEXITED(status) || WEXITSTATUS(status)) throw std::runtime_error(output);
-    return output;
+    return (std::filesystem::path(KEKE_RELOAD_BUILD) / ("gameplay-" + std::to_string(getpid()) + ".o")).string();
 }
 }  // namespace keke
 #endif

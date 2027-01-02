@@ -39,7 +39,7 @@ without rebuilding. Use `--project FILE` for a one-off override.
 ## Reload gameplay C++
 
 Hot reload is optional. Use Linux x86-64, Ninja and an LLVM development installation
-with the shared LLVM library and its CMake package (tested with LLVM 23).
+with GNU binutils (`ld.bfd`), the shared LLVM library and its CMake package (tested with LLVM 23).
 From the Keke checkout, configure once and launch the editor.
 
 ```sh
