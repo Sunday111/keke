@@ -31,7 +31,8 @@ protected:
     void ReleaseInput();
     [[nodiscard]] std::uint64_t DroppedTicks() const { return ticks_.DroppedTicks(); }
     std::unique_ptr<Renderer> renderer_;
-    const Input& SampleInput(kiki::Rect canvas, const kiki::ImageRegion* region = nullptr);
+    const Input&
+    SampleInput(kiki::Rect canvas, const kiki::ImageRegion* region = nullptr, const kiki::Context* source = nullptr);
     void Advance();
     void Step(const Input& input);
     std::uint64_t tick_ = 0;
@@ -49,6 +50,7 @@ protected:
 private:
     std::filesystem::path scene_;
     FixedInput ticks_;
+    bool secondary_input_{};
     klvk::events::EventSubscription focus_;
     kiki::Rect mapping_{};
     std::optional<V2> last_cursor_;

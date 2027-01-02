@@ -291,6 +291,15 @@ private:
             error_ = ex.what();
         }
     }
+    void BetweenFrames() override
+    {
+        if (request_close_ || GetUi().HasModal())
+        {
+            if (GetWindow().Minimized() || !GetWindow().HasInputFocus()) GetWindow().Restore();
+            return;
+        }
+        editor_->Views().BetweenFrames();
+    }
     void Tick() override {}
     void BeforeSwapchainRender() override
     {
@@ -300,7 +309,7 @@ private:
 #endif
         auto& editor = *editor_;
         bool close_requested = false;
-        if (request_close_)
+        if (request_close_ && GetWindow().Drawable())
         {
             request_close_ = false;
             GetWindow().CancelClose();
@@ -354,7 +363,7 @@ private:
             auto& ui = GetUi();
             constexpr auto discard = "Discard rendering settings?";
             if (close_requested) action = Action::Close;
-            if (ui.BeginModal(discard))
+            if (GetWindow().Drawable() && ui.BeginModal(discard))
             {
                 ui.WrappedText("Closing discards unsaved rendering settings in all scene directories.");
                 if (ui.Button("Discard and Close")) close_ = true;
@@ -363,7 +372,8 @@ private:
                 ui.EndModal();
             }
             const bool can_restart = !game_ && !editor.external_player && CanRestartInteractively();
-            if (ui.HasModal() && rendering_->Confirm(ui, editor, can_restart, HasOtherDrafts()))
+            if (GetWindow().Drawable() && ui.HasModal() &&
+                rendering_->Confirm(ui, editor, can_restart, HasOtherDrafts()))
             {
                 restart_ = {
                     .scene = editor.ScenePath(),
@@ -426,7 +436,7 @@ private:
             {
                 if (!paused_ && action == Action::None)
                 {
-                    if (GetUi().HasModal())
+                    if (request_close_ || GetUi().HasModal())
                     {
                         ResetInput();
                     }
@@ -434,7 +444,7 @@ private:
                     {
                         auto& views = editor.Views();
                         if (views.TakeTransfer()) ReleaseInput();
-                        if (auto* view = views.InputView()) SampleInput(view->canvas, &view->image);
+                        if (auto* view = views.InputView()) SampleInput(view->canvas, &view->image, &view->Ui(GetUi()));
                         Advance();
                     }
                 }

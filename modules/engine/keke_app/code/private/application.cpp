@@ -128,6 +128,7 @@ void Application::Initialize()
         klvk::events::EventListener<klvk::events::OnFocusLost>::PtrFromFunctions(
             [this](const auto&)
             {
+                if (secondary_input_) return;
                 ticks_.LoseFocus();
                 last_cursor_.reset();
             }));
@@ -174,10 +175,11 @@ void Application::ResetGame(const Scene& scene, std::unique_ptr<Game> game)
     ticks_ = {};
     last_cursor_.reset();
 }
-const Input& Application::SampleInput(kiki::Rect canvas, const kiki::ImageRegion* region)
+const Input& Application::SampleInput(kiki::Rect canvas, const kiki::ImageRegion* region, const kiki::Context* source)
 {
     auto& input = ticks_.Pending();
-    const auto& ui = GetUi();
+    const auto& ui = source ? *source : GetUi();
+    secondary_input_ = &ui != &GetUi();
     if (mapping_.position != canvas.position || mapping_.size != canvas.size)
     {
         last_cursor_.reset();
