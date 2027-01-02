@@ -51,6 +51,7 @@ struct Engine::Sessions
     explicit Sessions(Engine& engine) : engine(engine) {}
     Engine& engine;
     Session* active{};
+    std::uint64_t activation{};
 
     void Deactivate() noexcept
     {
@@ -156,10 +157,9 @@ Engine::Prepare(const std::shared_ptr<Generation>& generation, const Scene& scen
     return handle;
 }
 
-std::unique_ptr<Game> Engine::PrepareReplacement(
+std::unique_ptr<Game> Engine::ConstructReplacement(
     std::shared_ptr<void> code,
     const GameplayFactory& factory,
-    Frame& frame,
     const Scene& scene,
     std::uint64_t seed,
     GameMode mode)
@@ -179,13 +179,118 @@ std::unique_ptr<Game> Engine::PrepareReplacement(
             candidate->module->Start(view);
             candidate->started = true;
         });
-    auto game = Prepare(candidate, scene, seed, mode);
+    return Prepare(candidate, scene, seed, mode);
+}
+
+std::unique_ptr<Game> Engine::PrepareReplacement(
+    std::shared_ptr<void> code,
+    const GameplayFactory& factory,
+    Frame& frame,
+    const Scene& scene,
+    std::uint64_t seed,
+    GameMode mode)
+{
+    auto game = ConstructReplacement(std::move(code), factory, scene, seed, mode);
     Frame prepared;
     game->Draw(prepared);
     if (mode == GameMode::Play) (void)game->Inspect();
     sessions_->entries.at(game.get()).validated = true;
     frame = std::move(prepared);
     return game;
+}
+
+std::string_view Engine::ReplayUnavailable() const noexcept
+{
+    if (!game_view_.services_.empty()) return "Gameplay requires shared services";
+    if (!sessions_->active || sessions_->active->context.Mode() != GameMode::Play) return "No active Play session";
+    return {};
+}
+
+std::unique_ptr<Engine::Replay> Engine::BeginReplay(
+    std::shared_ptr<void> code,
+    const GameplayFactory& factory,
+    const Scene& scene,
+    std::uint64_t seed,
+    std::shared_ptr<const Replay::Inputs> inputs)
+{
+    if (auto reason = ReplayUnavailable(); !reason.empty()) throw std::logic_error(std::string(reason));
+    if (!inputs) throw std::invalid_argument("Missing replay inputs");
+    auto replay = std::unique_ptr<Replay>(new Replay(sessions_, std::move(inputs)));
+    replay->candidate_ = ConstructReplacement(std::move(code), factory, scene, seed, GameMode::Play);
+    return replay;
+}
+
+Engine::Replay::Replay(const std::shared_ptr<Sessions>& owner, std::shared_ptr<const Inputs> inputs)
+    : owner_(owner),
+      activation_(owner->activation),
+      inputs_(std::move(inputs))
+{
+}
+
+std::shared_ptr<Engine::Sessions> Engine::Replay::Current()
+{
+    auto owner = owner_.lock();
+    if (!candidate_ || !owner || !owner->active || owner->activation != activation_)
+    {
+        candidate_.reset();
+        throw std::logic_error("Replay session expired");
+    }
+    return owner;
+}
+
+bool Engine::Replay::Advance(std::size_t count)
+{
+    auto owner = Current();
+    if (ready_) return true;
+    try
+    {
+        auto& session = owner->entries.at(candidate_.get());
+        while (count && cursor_ < inputs_->size())
+        {
+            session.generation->Invoke([&] { session.game->Tick((*inputs_)[cursor_]); });
+            ++cursor_;
+            --count;
+        }
+        if (cursor_ != inputs_->size()) return false;
+        candidate_->Draw(frame_);
+        (void)candidate_->Inspect();
+        session.validated = ready_ = true;
+        return true;
+    }
+    catch (...)
+    {
+        candidate_.reset();
+        throw;
+    }
+}
+
+Frame& Engine::Replay::PreparedFrame()
+{
+    (void)Current();
+    if (!ready_) throw std::logic_error("Replay incomplete");
+    return frame_;
+}
+
+std::optional<V3> Engine::Replay::PositionOf(std::string_view id)
+{
+    (void)PreparedFrame();
+    try
+    {
+        return candidate_->PositionOf(id);
+    }
+    catch (...)
+    {
+        candidate_.reset();
+        throw;
+    }
+}
+
+std::unique_ptr<Game> Engine::Replay::Commit()
+{
+    auto owner = Current();
+    if (!ready_) throw std::logic_error("Replay incomplete");
+    owner->engine.Activate(*candidate_);
+    return std::move(candidate_);
 }
 
 void Engine::Activate(Game& game) noexcept
@@ -203,6 +308,7 @@ void Engine::Activate(Game& game) noexcept
         gameplay_ = next.generation;
     }
     sessions_->active = &next;
+    ++sessions_->activation;
     for (std::size_t i = 0; i < started_; ++i) modules_[i]->OnSessionActivated(next.residents[i]);
     gameplay_->module->OnSessionActivated(next.context);
 }
