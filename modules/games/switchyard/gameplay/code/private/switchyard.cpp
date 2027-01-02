@@ -1,3 +1,4 @@
+#include <keke_module/module.hpp>
 #include <map>
 
 #include "yard.hpp"
@@ -112,5 +113,27 @@ private:
 std::unique_ptr<Game> CreateGame(const Scene& scene, std::uint64_t, GameMode mode)
 {
     return std::make_unique<Switchyard>(scene, mode);
+}
+namespace
+{
+class SwitchyardModule final : public GameModule
+{
+public:
+    static constexpr auto ReflectType()
+    {
+        return refl::StaticClassTypeInfo<SwitchyardModule>(
+            "SwitchyardModule",
+            TypeId::Create("C686E27A-5A46-4F26-8730-4AC353C639D7"));
+    }
+    [[nodiscard]] TypeId GetTypeId() const noexcept override { return TypeIdOf<SwitchyardModule>(); }
+    std::unique_ptr<Game> CreateGame(const Scene& scene, SessionContext& context) override
+    {
+        return std::make_unique<Switchyard>(scene, context.Mode());
+    }
+};
+}  // namespace
+extern "C" GameModule* Make_keke_switchyard_example()
+{
+    return std::make_unique<SwitchyardModule>().release();
 }
 }  // namespace keke

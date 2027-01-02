@@ -5,5 +5,10 @@
 
 namespace keke
 {
-int RunCli(int argc, char** argv, std::string_view slug, const GameHost& host);
+int RunCli(
+    int argc,
+    char** argv,
+    std::string_view slug,
+    const GameHost& host,
+    const std::filesystem::path& source_scene = {});
 }

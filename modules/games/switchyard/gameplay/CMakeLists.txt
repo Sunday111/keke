@@ -8,6 +8,7 @@ add_library(keke_switchyard_example STATIC ${module_source_files})
 set_generic_compiler_options(keke_switchyard_example PRIVATE)
 target_link_libraries(keke_switchyard_example PUBLIC keke_game
                                                      keke_world)
+target_link_libraries(keke_switchyard_example PRIVATE keke_module)
 target_include_directories(keke_switchyard_example PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/code/public)
 target_include_directories(keke_switchyard_example PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/code/private)
 add_custom_target(keke_switchyard_example_copy_files ALL
