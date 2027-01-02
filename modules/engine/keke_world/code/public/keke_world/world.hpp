@@ -304,7 +304,7 @@ public:
     World();
     World(const World&) = delete;
     World& operator=(const World&) = delete;
-    ~World();
+    ~World() { Abort(); }
 
     GameObject& CreateObject(std::string name);
     template <class Self>

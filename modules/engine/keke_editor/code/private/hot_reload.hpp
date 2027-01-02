@@ -5,16 +5,16 @@
 #include <map>
 #include <optional>
 
+#include "reload_platform.hpp"
+
 namespace keke
 {
-class DirectoryEvents;
-
 class GameplayWatcher
 {
 public:
     using Time = std::chrono::steady_clock::time_point;
     explicit GameplayWatcher(std::filesystem::path root);
-    ~GameplayWatcher();
+    ~GameplayWatcher() = default;
     GameplayWatcher(const GameplayWatcher&) = delete;
     GameplayWatcher& operator=(const GameplayWatcher&) = delete;
 

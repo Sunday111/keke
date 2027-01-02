@@ -19,7 +19,7 @@ public:
     explicit DirectoryLock(const std::filesystem::path& directory, Access access);
     DirectoryLock(const DirectoryLock&) = delete;
     DirectoryLock& operator=(const DirectoryLock&) = delete;
-    ~DirectoryLock();
+    ~DirectoryLock() { Close(); }
 
     // Upgrading can release the read lock. Recheck state after this call.
     void Upgrade();
@@ -27,6 +27,7 @@ public:
     void Sync() const;
 
 private:
+    void Close() noexcept;
     std::filesystem::path directory_;
     int fd_;
     Access access_;

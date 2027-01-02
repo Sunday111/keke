@@ -319,11 +319,6 @@ Engine::Engine(const Composition& project) : sessions_(std::make_shared<Sessions
     }
 }
 
-Engine::~Engine()
-{
-    Shutdown();
-}
-
 void Engine::Shutdown() noexcept
 {
     sessions_->Deactivate();

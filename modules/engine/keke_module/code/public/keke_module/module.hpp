@@ -190,7 +190,7 @@ class Engine
 {
 public:
     explicit Engine(const Composition& project = {});
-    ~Engine();
+    ~Engine() { Shutdown(); }
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
     [[nodiscard]] const SceneContext& Scenes() const noexcept { return scenes_; }

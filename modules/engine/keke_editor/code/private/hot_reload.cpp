@@ -46,8 +46,6 @@ GameplayWatcher::GameplayWatcher(std::filesystem::path root) : root_(std::move(r
     Refresh(true);
 }
 
-GameplayWatcher::~GameplayWatcher() = default;
-
 bool GameplayWatcher::Refresh(bool directories_changed)
 {
     namespace fs = std::filesystem;
