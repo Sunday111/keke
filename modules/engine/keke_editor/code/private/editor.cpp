@@ -50,6 +50,7 @@ struct Gesture
 {
     unsigned origin;
     uint64_t window;
+    bool detached;
     std::string id;
     V2 start;
     kiki::Rect canvas;
@@ -1069,8 +1070,8 @@ struct Editor::State
             return item.visual ? item.visual->kind == VisualKind::Sprite : sprites;
         };
         const auto current = released && endpoint ? *endpoint : ui.MousePosition();
-        if (!dragging_asset.empty() && view.Contains(current) && ui.ImageContains(viewport.image, current) &&
-            !ui.HasModal())
+        if (!viewport.window && !dragging_asset.empty() && view.Contains(current) &&
+            ui.ImageContains(viewport.image, current) && !ui.HasModal())
         {
             if (released)
             {
@@ -1146,6 +1147,7 @@ struct Editor::State
                     move = Gesture{
                         .origin = viewport.number,
                         .window = viewport.image.window,
+                        .detached = viewport.window != nullptr,
                         .id = item.id,
                         .start = mouse,
                         .canvas = view,
@@ -1228,8 +1230,8 @@ struct Editor::State
              .save = false});
         ui.Text("KEKE", ui.Get(kiki::style::Heading));
         ui.SameLine();
-        bool shortcuts = !move && !pending && dragged.empty() && dragging_asset.empty() && !ui.HasModal() &&
-                         !ui.WantsText() && !ui.IsActive();
+        bool shortcuts = views.Shortcuts(ui) == &ui && !move && !pending && dragged.empty() && dragging_asset.empty() &&
+                         !ui.HasModal() && !ui.WantsText() && !ui.IsActive();
         bool running = playing || external;
         ui.BeginDisabled(move.has_value());
         bool ctrl = shortcuts && (ui.KeyDown(KeyCode::LeftCtrl) || ui.KeyDown(KeyCode::RightCtrl));
@@ -1310,8 +1312,10 @@ struct Editor::State
                 action = Action::Close;
             }
         }
-        ui.SameLine();
+        const bool wrap = views.Native() && ui.Size().x() < 1000 * ui.Scale();
+        if (!wrap) ui.SameLine();
         if (ui.Button("Add Viewport")) views.Add(ui);
+        if (wrap) ui.SameLine();
         ui.EndDisabled();
         if (action == Action::Play || action == Action::RunPlayer)
         {
@@ -1319,6 +1323,7 @@ struct Editor::State
             if (!assets.Issue().empty()) action = Action::None;
         }
         if (action != Action::None) ui.Focus(0);
+        views.WindowControls(ui);
         ui.Text((is_dirty ? "* " : "") + scene.name, ui.Get(kiki::style::Heading));
         ui.SameLine();
         ui.Text(
@@ -1341,6 +1346,7 @@ struct Editor::State
 
     Action Modals(Ui& ui, Action action)
     {
+        views.ReattachModal(ui);
         if (ui.BeginModal(discard))
         {
             ui.Text("Open " + next_file.filename().string() + "?");
@@ -1475,12 +1481,13 @@ kiki::Rect Editor::Canvas() const
 {
     return state_->views.items.front().canvas;
 }
-void Editor::RenderViews(Ui& ui, Renderer& renderer, const Frame* snapshot, bool playing, uint64_t tick)
+void Editor::RenderViews(Ui& main, Renderer& renderer, const Frame* snapshot, bool playing, uint64_t tick)
 {
     auto& state = *state_;
     for (auto& viewport : state.views.items)
     {
         if (!viewport.Visible()) continue;
+        auto& ui = viewport.Ui(main);
         viewport.draw_count = state.views.draws;
         viewport.Render(renderer, snapshot, playing, tick);
         if (playing || !snapshot || viewport.GameView() || state.review) continue;
@@ -1552,14 +1559,42 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
         ui.LineHeight() * (framebuffer.x() < 800 * ui.Scale() ? 3.f : 2.f) + 2 * ui.Pixels(kiki::style::WindowPadding);
     const auto before = Version();
     const auto assets_before = AssetVersion();
-    if (ui.MouseClicked(kiki::ButtonId::Left)) state.dragging_asset.clear();
-    auto action = state.Toolbar(ui, toolbar, playing, paused, IsDirty(), status, *this);
+    if (state.views.Shortcuts(ui) != &ui || ui.MouseClicked(kiki::ButtonId::Left)) state.dragging_asset.clear();
+    const bool primary = state.views.MainDrawable();
+    auto action = primary ? state.Toolbar(ui, toolbar, playing, paused, IsDirty(), status, *this) : Action::None;
+    auto* keys = state.views.Shortcuts(ui);
+    if (keys && keys != &ui && !keys->IsActive() && !keys->WantsText() && action == Action::None && !state.move &&
+        !state.pending && !state.review)
+    {
+        if (keys->KeyPressed(KeyCode::F5) && !playing && !external_player)
+        {
+            state.RefreshAssets(EditorAssets::Trigger::Launch);
+            if (state.assets.Issue().empty()) action = Action::Play;
+        }
+        else if (keys->KeyPressed(KeyCode::F6) && playing)
+        {
+            action = Action::Pause;
+        }
+        else if (keys->KeyPressed(KeyCode::F7) && playing && paused)
+        {
+            action = Action::Step;
+        }
+        else if (keys->KeyPressed(KeyCode::F8) && (playing || external_player))
+        {
+            action = Action::Stop;
+        }
+        if (action != Action::None) keys->Focus(0);
+    }
     kiki::Rect body{.position = {0, toolbar}, .size = {framebuffer.x(), std::max(1.f, framebuffer.y() - toolbar)}};
     state.views.Begin(ui, (playing && action != Action::Stop) || action == Action::Play);
-    state.workspace.Draw(
-        ui,
-        body,
-        [&](std::string_view panel) { state.DrawPanel(ui, panel, playing, status, frame, dropped_ticks); });
+    if (primary)
+    {
+        state.workspace.Draw(
+            ui,
+            body,
+            [&](std::string_view panel) { state.DrawPanel(ui, panel, playing, status, frame, dropped_ticks); });
+    }
+    state.views.DrawWindows(ui);
     state.views.Resolve(ui);
     if (state.views.Changed())
     {
@@ -1573,20 +1608,22 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
     if (playing || ui.KeyPressed(KeyCode::Escape)) state.dragging_asset.clear();
     const auto editable = [&](const Viewport& view)
     {
-        return frame && !view.GameView() && view.Visible() && !view.close && !state.review && before == Version() &&
-               assets_before == AssetVersion() && action != Action::Play && action != Action::Stop;
+        return keys == &view.Ui(ui) && frame && !view.GameView() && view.Visible() && !view.close && !state.review &&
+               before == Version() && assets_before == AssetVersion() && action != Action::Play &&
+               action != Action::Stop;
     };
     if (state.move && (playing || std::ranges::none_of(
                                       state.views.items,
                                       [&](const auto& view)
                                       {
                                           return editable(view) && view.number == state.move->origin &&
-                                                 view.image.window == state.move->window;
+                                                 view.image.window == state.move->window &&
+                                                 state.move->detached == (view.window != nullptr);
                                       })))
     {
         state.Cancel();
     }
-    if (state.review)
+    if (primary && state.review)
     {
         state.dragging_asset.clear();
         state.Try(
@@ -1611,17 +1648,18 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
     }
     for (auto& view : state.views.items)
     {
-        if (!editable(view) || (state.move && state.move->origin != view.number))
+        auto& source = view.Ui(ui);
+        if (ui.HasModal() || !editable(view) || (state.move && state.move->origin != view.number))
         {
             view.camera.CancelDrag();
         }
         else if (!playing)
         {
-            state.View(ui, view, *frame);
+            state.View(source, view, *frame);
         }
-        else if (!ui.HasModal() && !ui.WantsText() && !ui.IsActive())
+        else if (!source.HasModal() && !source.WantsText() && !source.IsActive())
         {
-            view.camera.Update(ui, view.canvas, view.image, *frame, std::nullopt);
+            view.camera.Update(source, view.canvas, view.image, *frame, std::nullopt);
         }
         else
         {
@@ -1632,7 +1670,7 @@ Action Editor::Draw(Ui& ui, V2 framebuffer, bool playing, bool paused, const Sta
     if (state.redraw) state.Try([&] { state.Rebuild(); });
     state.redraw = false;
     if (state.pending && !state.move && !ui.IsActive() && !ui.WantsText()) state.Try([&] { state.Commit(); });
-    action = state.Modals(ui, action);
+    if (primary) action = state.Modals(ui, action);
     if (state.review && (action == Action::Play || action == Action::RunPlayer)) return Action::None;
     return action;
 }

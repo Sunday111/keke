@@ -291,6 +291,16 @@ private:
             error_ = ex.what();
         }
     }
+    void BetweenFrames() override
+    {
+        const bool was_deciding = std::exchange(deciding_, request_close_ || GetUi().HasModal());
+        if (deciding_)
+        {
+            if (!was_deciding && (GetWindow().Minimized() || !GetWindow().HasInputFocus())) GetWindow().Restore();
+            return;
+        }
+        editor_->Views().BetweenFrames();
+    }
     void Tick() override {}
     void BeforeSwapchainRender() override
     {
@@ -354,7 +364,7 @@ private:
             auto& ui = GetUi();
             constexpr auto discard = "Discard rendering settings?";
             if (close_requested) action = Action::Close;
-            if (ui.BeginModal(discard))
+            if (GetWindow().Drawable() && ui.BeginModal(discard))
             {
                 ui.WrappedText("Closing discards unsaved rendering settings in all scene directories.");
                 if (ui.Button("Discard and Close")) close_ = true;
@@ -363,7 +373,8 @@ private:
                 ui.EndModal();
             }
             const bool can_restart = !game_ && !editor.external_player && CanRestartInteractively();
-            if (ui.HasModal() && rendering_->Confirm(ui, editor, can_restart, HasOtherDrafts()))
+            if (GetWindow().Drawable() && ui.HasModal() &&
+                rendering_->Confirm(ui, editor, can_restart, HasOtherDrafts()))
             {
                 restart_ = {
                     .scene = editor.ScenePath(),
@@ -434,7 +445,7 @@ private:
                     {
                         auto& views = editor.Views();
                         if (views.TakeTransfer()) ReleaseInput();
-                        if (auto* view = views.InputView()) SampleInput(view->canvas, &view->image);
+                        if (auto* view = views.InputView()) SampleInput(view->canvas, &view->image, &view->Ui(GetUi()));
                         Advance();
                     }
                 }
@@ -482,6 +493,7 @@ private:
     std::string error_;
     std::string style_error_;
     bool paused_ = false, close_ = false;
+    bool deciding_{};
     mutable bool request_close_ = false;
 };
 }  // namespace

@@ -12,7 +12,7 @@ namespace keke
 class Application : public klvk::Application
 {
 public:
-    explicit Application(GameHost host) : host_(std::move(host)) {}
+    explicit Application(GameHost host);
     int Launch(int argc, char** argv, std::string_view slug);
     void Initialize() override;
     void Tick() override;
@@ -31,7 +31,8 @@ protected:
     void ReleaseInput();
     [[nodiscard]] std::uint64_t DroppedTicks() const { return ticks_.DroppedTicks(); }
     std::unique_ptr<Renderer> renderer_;
-    const Input& SampleInput(kiki::Rect canvas, const kiki::ImageRegion* region = nullptr);
+    const Input&
+    SampleInput(kiki::Rect canvas, const kiki::ImageRegion* region = nullptr, const kiki::Context* source = nullptr);
     void Advance();
     void Step(const Input& input);
     std::uint64_t tick_ = 0;
@@ -49,6 +50,13 @@ protected:
 private:
     std::filesystem::path scene_;
     FixedInput ticks_;
+    enum class InputSource : std::uint8_t
+    {
+        Player,
+        MainViewport,
+        SecondaryViewport
+    };
+    InputSource input_source_ = InputSource::Player;
     klvk::events::EventSubscription focus_;
     kiki::Rect mapping_{};
     std::optional<V2> last_cursor_;

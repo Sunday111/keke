@@ -4,7 +4,9 @@
 #include <kiki/dock_space.hpp>
 #include <kiki/ui.hpp>
 #include <klvk/application.hpp>
+#include <klvk/events/event_manager.hpp>
 #include <klvk/ui/registered_ui_texture.hpp>
+#include <klvk/window.hpp>
 #include <list>
 
 #include "scene_camera.hpp"
@@ -26,6 +28,10 @@ public:
     uint64_t used{}, draw_count{};
     bool temporary{}, close{}, changed{}, previously_visible{};
     [[nodiscard]] bool GameView() const { return game || temporary; }
+    klvk::Window* window{};
+    bool move_host{}, direct{};
+    kiki::Dock home = kiki::Dock::Center;
+    kiki::Context& Ui(kiki::Context& main) const { return window ? window->GetUi() : main; }
     SceneCamera camera;
     kiki::ImageRegion image;
     kiki::Rect canvas;
@@ -46,6 +52,7 @@ private:
     };
     std::optional<klvk::rhi::Graphics> gpu_;
     Surface surface_;
+    klvk::events::EventSubscription focus_loss_;
     Size size_{};
     std::optional<Size> fixed_, override_;
     std::string error_;
@@ -61,6 +68,13 @@ public:
     uint64_t draws{};
     Viewports();
     void Attach(klvk::Application& app);
+    void BetweenFrames();
+    void WindowControls(kiki::Context& ui);
+    void ReattachModal(kiki::Context& ui);
+    bool Native() const { return app_ && app_->CanOpenWindows(); }
+    void DrawWindows(kiki::Context& ui);
+    bool MainDrawable() const { return !app_ || app_->GetWindow().Drawable(); }
+    kiki::Context* Shortcuts(kiki::Context& main);
     void Add(kiki::Context& ui);
     void Reset(kiki::Context& ui, bool playing);
     void Begin(kiki::Context& ui, bool playing);
@@ -78,7 +92,14 @@ private:
     unsigned next_ = 2;
     uint64_t clock_{};
     bool playing_{}, dirty_{}, transfer_{}, starting_{}, grant_{};
+    bool reset_{}, open_{};
+    std::string failure_;
     Viewport* focus_{};
+    unsigned Next();
+    void RememberDocks();
+    void Return(Viewport& view);
+    void Close(kiki::Context& ui, Viewport& view);
+    void Detach(Viewport& view);
     Viewport& Create(unsigned number);
     void Focus(Viewport* view);
     void Play(kiki::Context& ui);

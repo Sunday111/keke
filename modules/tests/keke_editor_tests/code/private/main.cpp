@@ -6,6 +6,7 @@
 #include <keke_scene/scene.hpp>
 #include <keke_scene/schema.hpp>
 #include <kiki/ui.hpp>
+#include <klvk/events/window_events.hpp>
 #include <stdexcept>
 
 #include "viewport.hpp"
@@ -263,7 +264,7 @@ void TestPointer()
     auto sample = [&]
     {
         ui.BeginFrame({1280, 800}, 1.f / 120);
-        const auto input = host.SampleInput(canvas);
+        const auto input = host.SampleInput(canvas, nullptr, &ui);
         ui.EndFrame();
         return input;
     };
@@ -291,6 +292,7 @@ void TestPointer()
     ui.Mouse(kiki::ButtonId::Left, false);
     sample();
     ui.Move({90, 100});
+    host.GetEventManager().Emit(klvk::events::OnFocusLost{});
     host.ReleaseInput();
     auto released = sample();
     Check(
@@ -316,6 +318,14 @@ void TestPointer()
     ui.Mouse(kiki::ButtonId::Left, true);
     const auto overlap = sample();
     Check(!overlap.Down(Key::Mouse) && overlap.delta == V2{30, 0}, "Bar redirected a pending release");
+    host.ResetInput();
+    kiki::Context second;
+    second.Keyboard(kiki::Key::W, true);
+    second.BeginFrame({1280, 800}, 1.f / 120);
+    const auto& held = host.SampleInput(canvas, nullptr, &second);
+    host.GetEventManager().Emit(klvk::events::OnFocusLost{});
+    Check(held.Down(Key::W), "Late focus loss cancelled the new window's input");
+    second.EndFrame();
 }
 
 void TestViews()
@@ -393,6 +403,10 @@ void TestViews()
     restored.Click("Add Viewport");
     restored.Draw();
     Check(again.items.front().Visible() && again.items.back().Visible(), "New view covered the only visible view");
+    restored.Drag(restored.At("Viewport"), {470, 190});
+    Check(
+        again.dock.Location("Viewport") == kiki::Dock::Floating && again.Save().contains("\"Viewport\" Right"),
+        "Floating lost the previous dock");
 }
 
 void TestViewport()
